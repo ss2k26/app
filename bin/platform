@@ -149,7 +149,11 @@ cmd_update() {
     [ "${#dirs[@]}" -gt 0 ] || die "no running stacks found. Name the stacks to update: platform update <stack...>"
   fi
   for d in "${dirs[@]}"; do
-    n="$(basename "$d")"; info "$n: pull"
+    n="$(basename "$d")"
+    if [ "$build" -eq 1 ] && grep -q 'SPA_MODE:' "$d/compose.yml" && [ -f "$ROOT/htdocs/$n/Dockerfile" ] && ! grep -qs '^APP_IMAGE=' "$d/.env"; then
+      cmd_build_app "$n"      # Go app built on this server: fresh base images + rebuild
+    fi
+    info "$n: pull"
     before="$(stack_container_ids "$d")"
     pull_stack "$d"
     run_dc "$d" up -d --remove-orphans 2>&1 | grep -E 'Recreate|Started|Created|Error|error' || true
@@ -180,6 +184,14 @@ cmd_versions() {             # software version inside each running container
     v="$(docker exec "$c" sh -c "$cmd" 2>/dev/null | head -1 | sed 's/^nginx version: //')"
     printf '%-34s %-34s %s\n' "$c" "$img" "${v:-?}"
   done
+}
+
+cmd_build_app() {            # build the image of a Go (or any Dockerfile) app: htdocs/<app>/Dockerfile -> local/<app>:latest
+  local name="${1:-}"; [ -n "$name" ] || die "usage: platform build-app <app> [docker build args, e.g. --build-arg VITE_API_URL=https://api.example.com --no-cache]"
+  shift
+  local d="$ROOT/htdocs/$name"; [ -f "$d/Dockerfile" ] || die "$d/Dockerfile not found (reference: stacks/apps/_templates/go/example/Dockerfile)"
+  info "$name: docker build -> local/$name:latest"
+  docker build --pull -t "local/$name:latest" "$@" "$d"
 }
 
 cmd_mem() {                  # live memory per group (core / databases / apps), per stack; -v = per container
@@ -263,8 +275,8 @@ cmd_certs() {
 
 cmd_new_app() {
   local name="${1:-}" type="${2:-laravel}" ver="${3:-7.2}"
-  [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "usage: platform new-app <name> [laravel|php] [php-version]   (name: a-z 0-9 -)"
-  [ -d "$STACKS/apps/_templates/$type" ] || die "unknown type '$type' (laravel|php)"
+  [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "usage: platform new-app <name> [laravel|php|go] [php-version]   (name: a-z 0-9 -)"
+  [ -d "$STACKS/apps/_templates/$type" ] || die "unknown type '$type' (laravel|php|go)"
   local d="$STACKS/apps/$name"; [ ! -e "$d" ] || die "$d already exists"
   mkdir -p "$d" "$ROOT/htdocs/$name"
   cp "$STACKS/apps/_templates/$type/compose.yml" "$d/compose.yml"
@@ -274,6 +286,48 @@ cmd_new_app() {
     grep -qsh "^APP_IP_EP=ip-$p" "$STACKS"/apps/*/.env.*example 2>/dev/null || { ep="ip-$p"; break; }
   done
   [ -n "$ep" ] || { ep="ip-8450"; warn "all pre-declared IP ports (8444-8450) are used; see docs/production.md to add more"; }
+  if [ "$type" = go ]; then
+    cat > "$d/.env.dev.example" <<EOF
+APP_NAME=$name
+APP_ROOT=/app
+TZ=Asia/Jakarta
+# dev: https://$name.mysite.test
+APP_HOST_DEV=$name.mysite.test
+# --- SPA: embedded (inside the Go binary) | dir (files in data/spa/$name) | external (CDN/web hosting) | none
+SPA_MODE=embedded
+# Image: built here (platform build-app $name) or pulled from a registry:
+# APP_IMAGE=ghcr.io/yourorg/$name:1.0.0
+# APP_MEM_LIMIT=128m
+# GOMEMLIMIT=100MiB
+# Secrets and app settings (DB_HOST=mysql84 ...) go in stacks/apps/$name/app.env (git-ignored).
+EOF
+    cat > "$d/.env.prod.example" <<EOF
+APP_NAME=$name
+APP_ROOT=/app
+TZ=Asia/Jakarta
+# --- A) public domain + Let's Encrypt (delete these 3 lines to disable) ---
+APP_HOST_PROD=$name.yourdomain.com
+# APP_HOST_PROD_ALT=www.$name.yourdomain.com
+ACME_RESOLVER=le
+# --- B) server IP + custom port, private-CA cert (delete these 2 lines to disable) ---
+APP_IP_HOST=203.0.113.10
+APP_IP_EP=$ep
+# --- SPA: embedded | dir | external | none ---
+SPA_MODE=embedded
+# External SPA (CDN / web hosting): this host serves the API only, e.g. APP_HOST_PROD=api.yourdomain.com
+# SPA_MODE=external
+# SPA_URL=https://app.yourdomain.com
+# CORS_ALLOWED_ORIGINS=https://app.yourdomain.com,*.pages.dev
+# COOKIE_SAMESITE=Lax          # None only if the SPA is on a different site (then COOKIE_SECURE must stay true)
+# COOKIE_DOMAIN=.yourdomain.com
+# APP_IMAGE=ghcr.io/yourorg/$name:1.0.0
+# APP_MEM_LIMIT=128m
+EOF
+    info "created stacks/apps/$name  (go, IP entrypoint $ep)"
+    echo "   put the code in htdocs/$name (backend/ + frontend/ + Dockerfile, reference: stacks/apps/_templates/go/example)"
+    echo "   then:  platform init && platform build-app $name && platform up $name      (docs/go-apps.md)"
+    return 0
+  fi
   cat > "$d/.env.dev.example" <<EOF
 APP_NAME=$name
 APP_ROOT=/app
@@ -297,7 +351,7 @@ ACME_RESOLVER=le
 APP_IP_HOST=203.0.113.10
 APP_IP_EP=$ep
 EOF
-  SYNC_APPLY=1 SYNC_QUIET=1 apply_env_snippets "$d"        # optional settings (templates/env-snippets)
+  APP_TYPE="$type" SYNC_APPLY=1 SYNC_QUIET=1 apply_env_snippets "$d"        # optional settings (templates/env-snippets)
   info "created stacks/apps/$name  ($type, PHP $ver, IP entrypoint $ep)"
   echo "   put the code in htdocs/$name, then:  platform init && platform up $name"
   echo "   DB host inside the app: mysql56 | mysql84 | mariadb | postgres"
@@ -308,18 +362,20 @@ SNIP_DIR="$STACKS/apps/_templates/env-snippets"
 
 # append every env snippet whose marker key is missing from <app>/.env.{dev,prod}.example
 apply_env_snippets() {       # $1 = app dir ; SYNC_APPLY=1 writes, otherwise only reports
-  local d="$1" m s f marker applies
+  local d="$1" m s f marker applies types
   for m in dev prod; do
     f="$d/.env.$m.example"; [ -f "$f" ] || continue
     for s in "$SNIP_DIR"/*.snippet; do
       [ -f "$s" ] || continue
       marker="$(sed -n 's/^# marker: *//p' "$s" | head -1)"
       applies="$(sed -n 's/^# applies: *//p' "$s" | head -1)"
+      types="$(sed -n 's/^# types: *//p' "$s" | head -1)"; types="${types:-php laravel}"
+      [[ " $types " == *" ${APP_TYPE:-php} "* ]] || continue
       [[ " $applies " == *" $m "* ]] || continue
       grep -qF -- "$marker" "$f" && continue
       if [ "${SYNC_APPLY:-0}" = 1 ]; then
         [ -n "$(tail -c1 "$f")" ] && echo >> "$f"
-        grep -vE '^# (marker|applies):' "$s" >> "$f"
+        grep -vE '^# (marker|applies|types):' "$s" >> "$f"
         [ "${SYNC_QUIET:-0}" = 1 ] || echo "     + $(basename "$s" .snippet) -> $(basename "$f")"
       else
         echo "     would add $(basename "$s" .snippet) -> $(basename "$f")"
@@ -348,9 +404,10 @@ cmd_sync_apps() {
   [ "$apply" -eq 1 ] || info "dry run - nothing is changed. --diff shows the changes, --apply writes them."
   for n in "${names[@]}"; do
     d="$STACKS/apps/$n"; [ -f "$d/compose.yml" ] || { warn "$n: no compose.yml, skipped"; continue; }
-    if grep -q 'WEB_ROOT: /var/www/html/public' "$d/compose.yml" || grep -q 'vendor:/var/www/html/vendor' "$d/compose.yml"; then type=laravel; else type=php; fi
+    if grep -q 'SPA_MODE:' "$d/compose.yml"; then type=go
+    elif grep -q 'WEB_ROOT: /var/www/html/public' "$d/compose.yml" || grep -q 'vendor:/var/www/html/vendor' "$d/compose.yml"; then type=laravel; else type=php; fi
     tpl="$STACKS/apps/_templates/$type/compose.yml"
-    extra=""; for s in $(services_of "$d/compose.yml"); do case "$s" in php|web|dbproxy) ;; *) extra="$extra $s";; esac; done
+    extra=""; for s in $(services_of "$d/compose.yml"); do case "$s" in php|web|dbproxy|app) ;; *) extra="$extra $s";; esac; done
     if cmp -s "$tpl" "$d/compose.yml"; then
       echo "  $n ($type): compose up to date"
     elif [ -n "$extra" ] && [ "$force" -eq 0 ]; then
@@ -364,7 +421,7 @@ cmd_sync_apps() {
         echo "     updated (previous file kept as compose.yml.bak)"; changed+=("$n")
       fi
     fi
-    SYNC_APPLY=$apply apply_env_snippets "$d"
+    APP_TYPE="$type" SYNC_APPLY=$apply apply_env_snippets "$d"
   done
   echo
   if [ "$apply" -eq 1 ] && [ "${#changed[@]}" -gt 0 ]; then
@@ -419,9 +476,11 @@ platform - manage the container platform  (root: $ROOT, mode: $(mode))
   dc <stack> <args...>         raw docker compose for that stack   e.g. dc bengkel run --rm php php artisan migrate
   config <stack>               rendered compose (after env substitution)
   certs [--force]              (re)generate the Traefik certificate and reload Traefik
-  new-app <name> [laravel|php] [php-version]
+  new-app <name> [laravel|php|go] [php-version]
   sync-apps [app...] [--diff] [--apply] [--up] [--force]
                                bring apps in step with stacks/apps/_templates (compose + env examples); dry run by default
+  build-app <app> [docker build args]
+                               build htdocs/<app>/Dockerfile into local/<app>:latest (Go apps)
   update [stack...] [--build] [--databases] [--keep-images]
                                pull newer images + recreate what changed (running core + apps by default)
   versions                     nginx / PHP / traefik / database versions of the running containers
@@ -444,6 +503,7 @@ main() {
     sync-apps) cmd_sync_apps "$@";;
     list) cmd_list;;                status) cmd_status;;
     mem) cmd_mem "$@";;
+    build-app) cmd_build_app "$@";;
     update) cmd_update "$@";;       versions) cmd_versions;;
     portainer-import) cmd_portainer_import "$@";;
     help|-h|--help) usage;;

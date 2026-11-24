@@ -27,7 +27,7 @@ One layout for a Windows/WSL dev PC and a VPS. Same compose files everywhere; on
 │   │   └── remote/                dev: Windows-host MySQL / VPS databases -> apps
 │   └── apps/
 │       ├── _shared/nginx.conf.template   one nginx config for all apps
-│       ├── _templates/{laravel,php}/     source for `platform new-app`
+│       ├── _templates/{laravel,php,go}/  source for `platform new-app` (go/example = reference server)
 │       ├── bengkel/  panglima-kediri/    compose.yml + .env.{dev,prod}.example
 ├── windows/                       cert trust, wildcard DNS, hosts fallback (.bat = double-click)
 ├── certs/  data/  htdocs/         generated certs, database/portainer data, source code (git-ignored)
@@ -68,9 +68,10 @@ Domain + Let's Encrypt, IP + custom port, or both at once: [docs/production.md](
 
 ```bash
 bin/platform new-app shop laravel 8.3     # or: new-app legacy php 5.6
+bin/platform new-app myapp go             # Go backend + Svelte SPA: see docs/go-apps.md
 bin/platform init && bin/platform up shop
 ```
-It creates `stacks/apps/shop/` (+ next free IP port) and `htdocs/shop/`. In the app, use `DB_HOST=mysql56` (or `mysql84`, `mariadb`, `postgres`), port 3306 (5432 for postgres).
+It creates `stacks/apps/shop/` (+ next free IP port) and `htdocs/shop/`. In the app, use `DB_HOST=mysql56` (or `mysql84`, `mariadb`, `postgres`), port 3306 (5432 for postgres). Go apps (API + Svelte SPA, SPA embedded / on disk / on a CDN): [docs/go-apps.md](docs/go-apps.md).
 
 ## Updating existing apps after a platform update
 
