@@ -4,6 +4,7 @@
 |---|---|---|---|---|
 | `mysql56` | mysql:5.6.43 | `mysql56` (+ `mysql56-shared`, old name) | 3306 | `data/mysql56` (unchanged) |
 | `mysql84` | mysql:8.4 LTS | `mysql84` | 3307 | `data/mysql84` |
+| `mysql97` | mysql:9.7 LTS | `mysql97` | 3310 | `data/mysql97` |
 | `mariadb` | mariadb:11.4 LTS | `mariadb` | 3308 | `data/mariadb` |
 | `postgres` | postgres:17-alpine | `postgres` | 5432 | `data/postgres17` |
 
@@ -18,7 +19,7 @@ remote PC ──> VPS:3306 ──> [socat container :3306] ──> 127.0.0.1:330
 ```
 mysqld binds `127.0.0.1` only, so nothing can reach it except through socat, and because socat connects from inside
 the same namespace, mysqld sees every client as `127.0.0.1`. That is why `root@127.0.0.1` works for remote PCs.
-Internal ports: mysql56 `33060`, mysql84/mariadb `13306` (MySQL 8 would otherwise clash with its X-plugin port).
+Internal ports: mysql56 `33060`, mysql84/mysql97/mariadb `13306` (MySQL 8 would otherwise clash with its X-plugin port).
 
 If socat is **recreated** (not merely restarted), recreate the DB container too: `bin/platform up mysql56 -- --force-recreate`.
 
@@ -56,6 +57,12 @@ bin/platform exec postgres db psql -U postgres -c "CREATE ROLE bengkel LOGIN PAS
 PHP 5.6 / 7.2 clients cannot use `caching_sha2_password`. `mysql84/conf/base.cnf` therefore enables `mysql_native_password=ON`
 (disabled by default in 8.4). Create app users with `IDENTIFIED WITH mysql_native_password BY '...'`.
 PHP 7.4+ can use the default plugin; remove the line if you only run those.
+
+## MySQL 9.7
+`mysql97` is the 9.7 LTS line. It has no `mysql_native_password` at all (removed in 9.0), so only clients that support
+`caching_sha2_password` can connect: PHP >= 7.4 (mysqlnd), Go's `go-sql-driver/mysql`, current Node/Python drivers.
+Keep legacy PHP apps on `mysql56`, `mysql84` or `mariadb`. Data directories are not interchangeable between 8.4 and 9.7:
+start `mysql97` with an empty `data/mysql97` and move data with `mysqldump`.
 
 ## Memory profiles
 `*_CNF=low-memory|production` picks `conf/<name>.cnf`; `*_MEM_LIMIT=2g` caps the container (`0` = unlimited).  Suggested caps per profile: docs/memory.md.

@@ -5,10 +5,10 @@
 #        -> Windows IP:13306 -> netsh portproxy (windows/wsl-mysql-bridge.ps1) -> 127.0.0.1:3306
 #      MySQL sees the connection as coming from 127.0.0.1, so root@localhost works.
 #
-# B) profiles mysql56 / mysql84 / mariadb / postgres: the databases of a VPS (stacks/databases/*)
+# B) profiles mysql56 / mysql84 / mysql97 / mariadb / postgres: the databases of a VPS (stacks/databases/*)
 #      app / HeidiSQL ──> 127.0.0.1:3306 (this PC) ──ssh tunnel or direct TCP──> VPS ──> socat ──> mysqld
 #
-# Pick what to start in COMPOSE_PROFILES (.env): windows,mysql56,mysql84,mariadb,postgres
+# Pick what to start in COMPOSE_PROFILES (.env): windows,mysql56,mysql84,mysql97,mariadb,postgres
 # Inside Docker the forwarder is reachable as  remote-<engine>  (or any alias you set, e.g. mysql56 to
 # make apps use the remote DB without changing DB_HOST - stop the local stack of that engine first).
 # Windows without Docker: see windows/remote-db.ps1 and docs/remote-db.md.
@@ -85,6 +85,21 @@ services:
       data:
         aliases:
           - ${REMOTE_MYSQL84_ALIAS:-remote-mysql84}
+
+  mysql97:
+    <<: *forwarder
+    profiles: [mysql97]
+    container_name: remote-mysql97
+    environment:
+      <<: *link
+      LISTEN_PORT: "3306"
+      REMOTE_PORT: ${REMOTE_MYSQL97_PORT:-3310}
+    ports:
+      - "${REMOTE_BIND:-127.0.0.1}:${REMOTE_MYSQL97_LOCAL_PORT:-3310}:3306"
+    networks:
+      data:
+        aliases:
+          - ${REMOTE_MYSQL97_ALIAS:-remote-mysql97}
 
   mariadb:
     <<: *forwarder

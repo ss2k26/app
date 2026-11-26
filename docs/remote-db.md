@@ -96,12 +96,12 @@ The key has no passphrase because the tunnel runs unattended; keep it dedicated 
 
 | Variable | Meaning |
 |---|---|
-| `COMPOSE_PROFILES` | engines to forward: `mysql56,mysql84,mariadb,postgres` |
+| `COMPOSE_PROFILES` | engines to forward: `mysql56,mysql84,mysql97,mariadb,postgres` |
 | `REMOTE_MODE` | `ssh` or `direct` |
 | `REMOTE_HOST` | VPS name or IP |
 | `REMOTE_SSH_USER`, `REMOTE_SSH_PORT`, `REMOTE_SSH_KEY` | tunnel login; key file inside `data/ssh/` |
 | `REMOTE_SSH_TARGET_HOST` | DB address as seen from the VPS (`127.0.0.1` unless the VPS binds the DB elsewhere) |
-| `REMOTE_<ENGINE>_PORT` | port the DB publishes on the VPS (3306 / 3307 / 3308 / 5432) |
+| `REMOTE_<ENGINE>_PORT` | port the DB publishes on the VPS (3306 / 3307 / 3310 / 3308 / 5432) |
 | `REMOTE_<ENGINE>_LOCAL_PORT` | port on this PC (same defaults) |
 | `REMOTE_<ENGINE>_ALIAS` | Docker name of the forwarder (default `remote-<engine>`) |
 

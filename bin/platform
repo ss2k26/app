@@ -71,7 +71,7 @@ cmd_init() {
   command -v docker >/dev/null || die "docker not found"
   [ -f "$GLOBAL_ENV" ] || { sed "s/^PLATFORM_ENV=.*/PLATFORM_ENV=$m/" "$ROOT/.env.example" > "$GLOBAL_ENV"; info "created .env (PLATFORM_ENV=$m)"; }
   ensure_networks
-  mkdir -p "$ROOT"/{htdocs,certs} "$ROOT"/data/{ssh,traefik/letsencrypt,portainer,mysql56,mysql84,mariadb,postgres17}
+  mkdir -p "$ROOT"/{htdocs,certs} "$ROOT"/data/{ssh,traefik/letsencrypt,portainer,mysql56,mysql84,mysql97,mariadb,postgres17}
   local d
   for d in "$STACKS"/*/*/; do
     d="${d%/}"; [[ "$d" == */_* ]] && continue; [ -f "$d/compose.yml" ] || continue
@@ -354,7 +354,7 @@ EOF
   APP_TYPE="$type" SYNC_APPLY=1 SYNC_QUIET=1 apply_env_snippets "$d"        # optional settings (templates/env-snippets)
   info "created stacks/apps/$name  ($type, PHP $ver, IP entrypoint $ep)"
   echo "   put the code in htdocs/$name, then:  platform init && platform up $name"
-  echo "   DB host inside the app: mysql56 | mysql84 | mariadb | postgres"
+  echo "   DB host inside the app: mysql56 | mysql84 | mysql97 | mariadb | postgres"
 }
 
 # ---- keeping existing apps in step with the templates --------------------------------------

@@ -17,7 +17,7 @@ Edit the generated `.env` files (they are git-ignored; only `*.example` are comm
 bin/platform build php72
 bin/platform up traefik portainer mysql56 bengkel
 ```
-Open ports 80, 443 (domains) and 8443-8450 (IP mode) in the VPS firewall. Keep 3306/3307/3308/5432 closed unless you chose the firewall allow-list option in [databases.md](databases.md).
+Open ports 80, 443 (domains) and 8443-8450 (IP mode) in the VPS firewall. Keep 3306/3307/3308/3310/5432 closed unless you chose the firewall allow-list option in [databases.md](databases.md).
 
 ## The three app modes (`stacks/apps/<app>/.env`)
 

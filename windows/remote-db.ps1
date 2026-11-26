@@ -35,6 +35,7 @@ function Get-Cfg([string]$Key, $Default) {
 $engines = @(
     @{ Name = 'mysql56';  Local = 3306; Remote = 3306 },
     @{ Name = 'mysql84';  Local = 3307; Remote = 3307 },
+    @{ Name = 'mysql97';  Local = 3310; Remote = 3310 },
     @{ Name = 'mariadb';  Local = 3308; Remote = 3308 },
     @{ Name = 'postgres'; Local = 5432; Remote = 5432 }
 )
@@ -50,7 +51,7 @@ foreach ($e in $engines) {
         }
     }
 }
-if ($forwards.Count -eq 0) { throw "COMPOSE_PROFILES in $envFile lists no VPS engine (mysql56,mysql84,mariadb,postgres). This script tunnels to a VPS; for MySQL on this PC use 6-wsl-mysql-bridge-start.bat." }
+if ($forwards.Count -eq 0) { throw "COMPOSE_PROFILES in $envFile lists no VPS engine (mysql56,mysql84,mysql97,mariadb,postgres). This script tunnels to a VPS; for MySQL on this PC use 6-wsl-mysql-bridge-start.bat." }
 
 $mode       = Get-Cfg 'REMOTE_MODE' 'ssh'
 $remoteHost = Get-Cfg 'REMOTE_HOST' ''

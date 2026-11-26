@@ -41,7 +41,7 @@ Traefik dashboard: `http://localhost:8080`.
 MySQL on Windows: `windows\6-wsl-mysql-bridge-start.bat` then `bin/platform up remote` (apps use `DB_HOST=windows-mysql`, root works). VPS databases: `windows\4-remote-db-start.bat` or the same stack. See [remote-db.md](remote-db.md).
 
 ## Databases from Windows tools (HeidiSQL, DBeaver)
-`127.0.0.1:3306` (mysql56), `:3307` (mysql84), `:3308` (mariadb), `:5432` (postgres), user `root` / `postgres`.
+`127.0.0.1:3306` (mysql56), `:3307` (mysql84), `:3310` (mysql97), `:3308` (mariadb), `:5432` (postgres), user `root` / `postgres`.
 
 ## Troubleshooting
 | Symptom | Check |

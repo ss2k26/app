@@ -13,6 +13,7 @@ container (OOM) instead of the whole server swapping to death. All caps are vari
 | dev dns (dnsmasq) | `DNS_MEM_LIMIT` | 64m | | tiny |
 | mysql56 | `MYSQL56_MEM_LIMIT` | 512m | 2g | default `low-memory` cnf; `production` cnf has a 1G buffer pool |
 | mysql84 | `MYSQL84_MEM_LIMIT` | 768m | 2g | 8.4 needs more baseline than 5.6 |
+| mysql97 | `MYSQL97_MEM_LIMIT` | 768m | 2g | same baseline as 8.4 |
 | mariadb | `MARIADB_MEM_LIMIT` | 512m | 2g | same as above |
 | postgres | `POSTGRES_MEM_LIMIT` | 512m | 2g | `shared_buffers` 128MB default, 512MB in prod example |
 | db socat proxies | `<DB>_PROXY_MEM_LIMIT` | 32m | | socat only |

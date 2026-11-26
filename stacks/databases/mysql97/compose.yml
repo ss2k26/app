@@ -1,0 +1,56 @@
+# MySQL 9.7 LTS - host alias "mysql97", published port 3310 (same socat pattern as mysql56).
+# mysqld listens on 127.0.0.1:13306 inside the shared namespace; the X plugin is OFF
+# (it would otherwise want 33060).
+name: mysql97
+
+services:
+  proxy:
+    image: alpine/socat
+    container_name: mysql97-proxy
+    restart: unless-stopped
+    mem_limit: ${MYSQL97_PROXY_MEM_LIMIT:-32m}
+    command:
+      - tcp-listen:3306,fork,reuseaddr,max-children=${DB_MAX_CLIENTS:-200}
+      - tcp-connect:127.0.0.1:13306
+    ports:
+      - "${MYSQL97_BIND:-127.0.0.1}:${MYSQL97_PORT:-3310}:3306"
+    networks:
+      data:
+        aliases:
+          - mysql97
+
+  db:
+    image: mysql:${MYSQL97_TAG:-9.7}
+    container_name: mysql97-server
+    restart: unless-stopped
+    network_mode: "service:proxy"
+    depends_on:
+      - proxy
+    mem_limit: ${MYSQL97_MEM_LIMIT:-768m}
+    environment:
+      TZ: ${TZ:-UTC}
+      MYSQL_TCP_PORT: "13306"
+      MYSQL_ROOT_PASSWORD: ${MYSQL97_ROOT_PASSWORD:-}
+      MYSQL_ALLOW_EMPTY_PASSWORD: ${MYSQL97_ALLOW_EMPTY:-}
+    volumes:
+      - ${APP_ROOT:-/app}/data/mysql97:/var/lib/mysql
+      - ${APP_ROOT:-/app}/stacks/databases/mysql97/conf:/tmp/mysql-config:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - >-
+        cp /tmp/mysql-config/base.cnf /etc/mysql/conf.d/00-base.cnf &&
+        cp /tmp/mysql-config/${MYSQL97_CNF:-low-memory}.cnf /etc/mysql/conf.d/10-tuning.cnf &&
+        chmod 0644 /etc/mysql/conf.d/*.cnf &&
+        exec /entrypoint.sh mysqld
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 -P13306 --silent"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+networks:
+  data:
+    external: true
+    name: data
