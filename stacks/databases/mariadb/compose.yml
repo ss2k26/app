@@ -30,7 +30,8 @@ services:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-}
       MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: ${MARIADB_ALLOW_EMPTY:-}
     volumes:
-      - ${APP_ROOT:-/app}/data/mariadb:/var/lib/mysql
+      # bind mount by default; MARIADB_DATA=mariadb-data = named volume (needed on Windows/WSL drives, see .env.dev.example)
+      - ${MARIADB_DATA:-${APP_ROOT:-/app}/data/mariadb}:/var/lib/mysql
       - ${APP_ROOT:-/app}/stacks/databases/mariadb/conf:/tmp/mysql-config:ro
     entrypoint:
       - /bin/sh
@@ -46,6 +47,10 @@ services:
       timeout: 5s
       retries: 10
       start_period: 40s
+
+volumes:
+  mariadb-data:
+    name: mariadb-data
 
 networks:
   data:

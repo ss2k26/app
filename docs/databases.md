@@ -64,6 +64,30 @@ PHP 7.4+ can use the default plugin; remove the line if you only run those.
 Keep legacy PHP apps on `mysql56`, `mysql84` or `mariadb`. Data directories are not interchangeable between 8.4 and 9.7:
 start `mysql97` with an empty `data/mysql97` and move data with `mysqldump`.
 
+## Running on a Windows drive: use a named Docker volume
+When the platform folder is on a Windows drive (Docker Desktop with NTFS, or WSL `/mnt/c`), a bind-mounted data folder
+(`data/<dir>`) does not support Linux permissions or case-sensitive names. **mysql84 and mysql97 will not start there**
+(`Cannot change permissions of the file 'private_key.pem.temp'`, `lower_case_table_names=2`, later
+`Table 'mysql.plugin' doesn't exist` from the half-initialised folder). Enable a **named Docker volume** instead; Docker
+keeps it on its own Linux filesystem. mysql56 (old image) happens to work on a bind mount, but the volume is safe for all.
+
+| Engine | Setting in `stacks/databases/<engine>/.env` | Volume name |
+|---|---|---|
+| mysql56 | `MYSQL56_DATA=mysql56-data` | `mysql56-data` |
+| mysql84 | `MYSQL84_DATA=mysql84-data` | `mysql84-data` |
+| mysql97 | `MYSQL97_DATA=mysql97-data` | `mysql97-data` |
+| mariadb | `MARIADB_DATA=mariadb-data` | `mariadb-data` |
+| postgres | `POSTGRES_DATA=postgres-data` | `postgres-data` |
+
+Steps (first start, empty database):
+1. Add the line to the stack `.env` (it is commented out in each `.env.dev.example`).
+2. Delete the old `data/<dir>` folder if a failed start left it behind. Existing data must be dumped first and restored after (see Backup / restore).
+3. `bin/platform up <engine> -- --force-recreate`
+
+Leave the setting empty on a Linux VPS: data stays in `data/<dir>`, easy to back up and move. With a named volume, back up
+with `mysqldump` / `pg_dumpall`, or inspect it with `docker volume inspect <name>`. Table names are case-sensitive in a
+volume, as on a Linux server. `bin/platform down` keeps the volume; `docker volume rm <name>` deletes the data.
+
 ## Memory profiles
 `*_CNF=low-memory|production` picks `conf/<name>.cnf`; `*_MEM_LIMIT=2g` caps the container (`0` = unlimited).  Suggested caps per profile: docs/memory.md.
 

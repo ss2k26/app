@@ -40,7 +40,8 @@ services:
       MYSQL_ROOT_PASSWORD: ${MYSQL56_ROOT_PASSWORD:-}
       MYSQL_ALLOW_EMPTY_PASSWORD: ${MYSQL56_ALLOW_EMPTY:-}
     volumes:
-      - ${APP_ROOT:-/app}/data/mysql56:/var/lib/mysql
+      # bind mount by default; MYSQL56_DATA=mysql56-data = named volume (needed on Windows/WSL drives, see .env.dev.example)
+      - ${MYSQL56_DATA:-${APP_ROOT:-/app}/data/mysql56}:/var/lib/mysql
       # mounted outside conf.d and copied with mode 0644: MySQL ignores world-writable
       # config files, which is what a Windows drive looks like from WSL.
       - ${APP_ROOT:-/app}/stacks/databases/mysql56/conf:/tmp/mysql-config:ro
@@ -58,6 +59,10 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
+
+volumes:
+  mysql56-data:
+    name: mysql56-data
 
 networks:
   data:

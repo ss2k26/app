@@ -23,7 +23,8 @@ services:
       - -c
       - max_connections=${POSTGRES_MAX_CONNECTIONS:-50}
     volumes:
-      - ${APP_ROOT:-/app}/data/postgres17:/var/lib/postgresql/data
+      # bind mount by default; POSTGRES_DATA=postgres17-data = named volume (needed on Windows/WSL drives, see .env.dev.example)
+      - ${POSTGRES_DATA:-${APP_ROOT:-/app}/data/postgres17}:/var/lib/postgresql/data
     networks:
       data:
         aliases:
@@ -50,6 +51,10 @@ services:
       - "${POSTGRES_BIND:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     networks:
       - data
+
+volumes:
+  postgres17-data:
+    name: postgres17-data
 
 networks:
   data:

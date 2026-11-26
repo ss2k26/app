@@ -33,22 +33,30 @@ services:
       MYSQL_ROOT_PASSWORD: ${MYSQL97_ROOT_PASSWORD:-}
       MYSQL_ALLOW_EMPTY_PASSWORD: ${MYSQL97_ALLOW_EMPTY:-}
     volumes:
-      - ${APP_ROOT:-/app}/data/mysql97:/var/lib/mysql
+      # bind mount by default; set MYSQL97_DATA=mysql97-data (a named volume) on Windows/WSL drives, see .env.dev.example
+      - ${MYSQL97_DATA:-${APP_ROOT:-/app}/data/mysql97}:/var/lib/mysql
       - ${APP_ROOT:-/app}/stacks/databases/mysql97/conf:/tmp/mysql-config:ro
     entrypoint:
       - /bin/sh
       - -c
       - >-
+        mkdir -p /etc/mysql/conf.d &&
         cp /tmp/mysql-config/base.cnf /etc/mysql/conf.d/00-base.cnf &&
         cp /tmp/mysql-config/${MYSQL97_CNF:-low-memory}.cnf /etc/mysql/conf.d/10-tuning.cnf &&
         chmod 0644 /etc/mysql/conf.d/*.cnf &&
-        exec /entrypoint.sh mysqld
+        (grep -qs '^!includedir /etc/mysql/conf.d' /etc/my.cnf || printf '\n!includedir /etc/mysql/conf.d/\n' >> /etc/my.cnf) &&
+        EP="$$(command -v docker-entrypoint.sh || ls /entrypoint.sh /usr/local/bin/docker-entrypoint.sh 2>/dev/null | head -n1)" &&
+        exec "$$EP" mysqld
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h127.0.0.1 -P13306 --silent"]
       interval: 15s
       timeout: 5s
       retries: 10
       start_period: 40s
+
+volumes:
+  mysql97-data:
+    name: mysql97-data
 
 networks:
   data:
