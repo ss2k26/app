@@ -189,7 +189,7 @@ cmd_versions() {             # software version inside each running container
 cmd_build_app() {            # build the image of a Go (or any Dockerfile) app: htdocs/<app>/Dockerfile -> local/<app>:latest
   local name="${1:-}"; [ -n "$name" ] || die "usage: platform build-app <app> [docker build args, e.g. --build-arg VITE_API_URL=https://api.example.com --no-cache]"
   shift
-  local d="$ROOT/htdocs/$name"; [ -f "$d/Dockerfile" ] || die "$d/Dockerfile not found (reference: stacks/apps/_templates/go/example/Dockerfile)"
+  local d="$ROOT/htdocs/$name"; [ -f "$d/Dockerfile" ] || die "$d/Dockerfile not found (create the app with: platform new-app <name> go)"
   info "$name: docker build -> local/$name:latest"
   docker build --pull -t "local/$name:latest" "$@" "$d"
 }
@@ -273,11 +273,50 @@ cmd_certs() {
   info "client trust file: $ROOT/certs/rootCA.crt   (Windows: windows\\1-install-cert.bat)"
 }
 
+# ---- Go starter kit ------------------------------------------------------------------------
+GO_STARTER_REPO_DEFAULT="https://github.com/ss2k26/go-svelte-starter-kit.git"
+
+# Download the starter kit (GO_STARTER_REPO / GO_STARTER_REF, or a local folder GO_STARTER_DIR) into htdocs/<name>:
+# rename famku -> <name>, create app.env with fresh secrets.
+fetch_go_starter() {
+  local name="$1" dest="$ROOT/htdocs/$1" tmp src repo ref upper title pepper hmac
+  if [ -d "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
+    warn "htdocs/$name is not empty: keeping your code, no starter kit copied"; return 0
+  fi
+  tmp="$(mktemp -d)"
+  if [ -n "${GO_STARTER_DIR:-}" ]; then
+    [ -d "$GO_STARTER_DIR" ] || die "GO_STARTER_DIR=$GO_STARTER_DIR is not a folder"
+    src="$GO_STARTER_DIR"; info "go starter kit: $src"
+  else
+    repo="${GO_STARTER_REPO:-$GO_STARTER_REPO_DEFAULT}"; ref="${GO_STARTER_REF:-}"
+    command -v git >/dev/null || die "git is required to download the Go starter kit"
+    info "go starter kit: downloading $repo ${ref:+($ref)}"
+    git clone --quiet --depth 1 ${ref:+--branch "$ref"} "$repo" "$tmp/src" 2>&1 | sed 's/^/   /' || true
+    [ -f "$tmp/src/Dockerfile" ] && [ -d "$tmp/src/backend" ] || { rm -rf "$tmp"; die "could not download a Go starter kit from $repo (offline, private or empty repo: set GO_STARTER_REPO / GO_STARTER_DIR). Nothing was created."; }
+    src="$tmp/src"
+  fi
+  mkdir -p "$dest"
+  ( cd "$src" && tar --exclude=.git --exclude=node_modules --exclude=app.env -cf - . ) | ( cd "$dest" && tar -xf - )
+  # famku -> <name>   Famku -> Name   FAMKU -> NAME (env var style: - becomes _)
+  upper="$(printf '%s' "$name" | tr 'a-z-' 'A-Z_')"; title="$(printf '%s' "${name:0:1}" | tr a-z A-Z)${name:1}"
+  grep -rIlE 'famku|Famku|FAMKU' "$dest" --exclude-dir=node_modules 2>/dev/null | while read -r f; do
+    LC_ALL=C sed -i "s/famku/$name/g; s/Famku/$title/g; s/FAMKU/$upper/g" "$f"
+  done
+  rm -rf "$tmp"
+  if [ -f "$dest/app.env.example" ] && [ ! -e "$dest/app.env" ]; then
+    command -v openssl >/dev/null && { pepper="$(openssl rand -base64 36 | tr -d '\n')"; hmac="$(openssl rand -base64 36 | tr -d '\n')"; } || { pepper="$(head -c 36 /dev/urandom | base64 | tr -d '\n')"; hmac="$(head -c 36 /dev/urandom | base64 | tr -d '\n')"; }
+    sed "s|^PASSWORD_PEPPER=.*|PASSWORD_PEPPER=$pepper|; s|^CAPTCHA_HMAC_KEY=.*|CAPTCHA_HMAC_KEY=$hmac|" "$dest/app.env.example" > "$dest/app.env"
+    chmod 600 "$dest/app.env" 2>/dev/null || true
+    info "htdocs/$name/app.env created (secrets generated; PUBLIC_URL=https://$name.mysite.test)"
+  fi
+}
+
 cmd_new_app() {
   local name="${1:-}" type="${2:-laravel}" ver="${3:-7.2}"
   [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "usage: platform new-app <name> [laravel|php|go] [php-version]   (name: a-z 0-9 -)"
   [ -d "$STACKS/apps/_templates/$type" ] || die "unknown type '$type' (laravel|php|go)"
   local d="$STACKS/apps/$name"; [ ! -e "$d" ] || die "$d already exists"
+  [ "$type" != go ] || fetch_go_starter "$name"      # first: a failed download leaves nothing behind
   mkdir -p "$d" "$ROOT/htdocs/$name"
   cp "$STACKS/apps/_templates/$type/compose.yml" "$d/compose.yml"
   # next free IP:port entrypoint (8443 is Portainer's)
@@ -299,7 +338,7 @@ SPA_MODE=embedded
 # APP_IMAGE=ghcr.io/yourorg/$name:1.0.0
 # APP_MEM_LIMIT=128m
 # GOMEMLIMIT=100MiB
-# Secrets and app settings (DB_HOST=mysql84 ...) go in stacks/apps/$name/app.env (git-ignored).
+# Secrets and app settings are in htdocs/$name/app.env (next to the code, git-ignored by the app).
 EOF
     cat > "$d/.env.prod.example" <<EOF
 APP_NAME=$name
@@ -324,7 +363,7 @@ SPA_MODE=embedded
 # APP_MEM_LIMIT=128m
 EOF
     info "created stacks/apps/$name  (go, IP entrypoint $ep)"
-    echo "   put the code in htdocs/$name (backend/ + frontend/ + Dockerfile, reference: stacks/apps/_templates/go/example)"
+    echo "   code + settings: htdocs/$name  (edit htdocs/$name/app.env: PUBLIC_URL, mail, captcha, database)"
     echo "   then:  platform init && platform build-app $name && platform up $name      (docs/go-apps.md)"
     return 0
   fi

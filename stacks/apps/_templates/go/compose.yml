@@ -6,6 +6,7 @@
 #   SPA_MODE=none      API only, no frontend at all
 # Routing (same three modes as the PHP apps; unused ones stay on "disabled.invalid"):
 #   dev: APP_HOST_DEV | domain: APP_HOST_PROD (+ACME_RESOLVER=le) | ip: APP_IP_HOST + APP_IP_EP
+# Settings: htdocs/<app>/app.env (this stack only carries routing in .env). Data: volume <app>_data mounted at /data.
 # Image: built locally (platform build-app <app>  ->  local/<app>:latest) or pulled from a registry (APP_IMAGE=ghcr.io/org/app:1.4.2).
 name: ${APP_NAME:?APP_NAME is required}
 
@@ -20,8 +21,8 @@ services:
     security_opt:
       - no-new-privileges:true
     env_file:
-      # app-specific settings and secrets (DB_*, JWT_SECRET ...): stacks/apps/<app>/app.env (git-ignored, optional)
-      - path: ${APP_ROOT:-/app}/stacks/apps/${APP_NAME}/app.env
+      # app settings and secrets (DB_*, PASSWORD_PEPPER ...) live with the code: htdocs/<app>/app.env (git-ignored by the app)
+      - path: ${APP_ROOT:-/app}/htdocs/${APP_NAME}/app.env
         required: false
     environment:
       TZ: ${TZ:-UTC}
@@ -41,6 +42,8 @@ services:
     volumes:
       # used only when SPA_MODE=dir: copy the built frontend (vite dist) into data/spa/<app>/
       - ${APP_ROOT:-/app}/data/spa/${APP_NAME}:/spa:ro
+      # persistent app data (SQLite file ...): named volume <app>_data, initialised from the image's /data (owned by the non-root user)
+      - data:/data
     healthcheck:
       # the reference server answers `/server -healthcheck`; remove this block if your binary does not
       test: ["CMD", "/server", "-healthcheck"]
@@ -71,6 +74,9 @@ services:
       - "traefik.http.routers.${APP_NAME}-ip.rule=Host(`${APP_IP_HOST:-disabled.invalid}`)"
       - "traefik.http.routers.${APP_NAME}-ip.entrypoints=${APP_IP_EP:-websecure}"
       - "traefik.http.routers.${APP_NAME}-ip.tls=true"
+
+volumes:
+  data: {}
 
 networks:
   edge:

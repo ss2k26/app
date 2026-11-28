@@ -1,11 +1,12 @@
 # Go apps (Go backend + Svelte/Vite SPA)
 
 One container per app. The Go binary serves the API and, depending on `SPA_MODE`, the single-page app.
-A working reference server, Dockerfile and frontend notes are in `stacks/apps/_templates/go/example/`.
+The code comes from the starter kit, <https://github.com/ss2k26/go-svelte-starter-kit> (Go clean architecture, accounts,
+captcha, rate limiting, 2FA, SQLite or MySQL, Svelte 5 + Tailwind + shadcn-style UI). `platform new-app` downloads it.
 
 ```bash
-bin/platform new-app myapp go            # stack + .env examples (nothing PHP-specific)
-# put the code in htdocs/myapp: backend/  frontend/  Dockerfile   (copy from the example)
+bin/platform new-app myapp go            # downloads the starter kit into htdocs/myapp (famku -> myapp), creates
+                                         # htdocs/myapp/app.env with fresh secrets, and stacks/apps/myapp/{compose.yml,.env.*.example}
 bin/platform init
 bin/platform build-app myapp             # htdocs/myapp/Dockerfile -> local/myapp:latest
 bin/platform up myapp
@@ -66,7 +67,15 @@ The reference server implements all of this; adapt it or port the rules to your 
 | `GOMEMLIMIT` | Go GC soft limit, keep ~80% of `APP_MEM_LIMIT` |
 | `/healthz`, `-healthcheck` | health endpoint and a flag that probes it (distroless images have no curl/wget) |
 
-Other settings and secrets (`DB_HOST=mysql84`, `JWT_SECRET`, ...) go in `stacks/apps/<app>/app.env` (git-ignored, optional).
+Other settings and secrets (database, `PASSWORD_PEPPER`, mail, captcha ...) go in **`htdocs/<app>/app.env`**, next to the code
+(optional, git-ignored by the app; the compose file reads it as `env_file`). The stack folder holds only `compose.yml` and the
+routing `.env`. Persistent data (the SQLite file) is the named volume `<app>_data`, mounted at `/data`.
+
+### The starter kit download
+`new-app go` runs `git clone --depth 1` of `GO_STARTER_REPO` (default `https://github.com/ss2k26/go-svelte-starter-kit.git`,
+branch/tag with `GO_STARTER_REF`) and replaces `famku` / `Famku` / `FAMKU` with the app name. Offline or private fork:
+`GO_STARTER_DIR=/path/to/checkout bin/platform new-app myapp go`. If `htdocs/<app>` already has files they are kept and nothing is
+downloaded (bring your own code, same layout: `backend/ frontend/ Dockerfile`; the binary must be `/server` and answer `-healthcheck`).
 Databases are reachable by name on the shared `data` network, other apps at `http://<app>.app` (see README).
 
 ## Images: build here or pull from a registry

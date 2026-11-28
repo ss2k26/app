@@ -16,6 +16,3 @@ acme.json
 
 # sync-apps backups
 stacks/apps/*/compose.yml.bak
-
-# per-app secrets (Go apps)
-stacks/apps/*/app.env
