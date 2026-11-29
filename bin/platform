@@ -277,7 +277,7 @@ cmd_certs() {
 GO_STARTER_REPO_DEFAULT="https://github.com/ss2k26/go-svelte-starter-kit.git"
 
 # Download the starter kit (GO_STARTER_REPO / GO_STARTER_REF, or a local folder GO_STARTER_DIR) into htdocs/<name>:
-# rename famku -> <name>, create app.env with fresh secrets.
+# rename fondasi -> <name>, create app.env with fresh secrets.
 fetch_go_starter() {
   local name="$1" dest="$ROOT/htdocs/$1" tmp src repo ref upper title pepper hmac
   if [ -d "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
@@ -297,10 +297,11 @@ fetch_go_starter() {
   fi
   mkdir -p "$dest"
   ( cd "$src" && tar --exclude=.git --exclude=node_modules --exclude=app.env -cf - . ) | ( cd "$dest" && tar -xf - )
-  # famku -> <name>   Famku -> Name   FAMKU -> NAME (env var style: - becomes _)
+  # fondasi -> <name>   Fondasi -> Name   FONDASI -> NAME (env var style: - becomes _)
+  # famku is the kit's former name: still replaced, for older refs (GO_STARTER_REF) and local copies (GO_STARTER_DIR)
   upper="$(printf '%s' "$name" | tr 'a-z-' 'A-Z_')"; title="$(printf '%s' "${name:0:1}" | tr a-z A-Z)${name:1}"
-  grep -rIlE 'famku|Famku|FAMKU' "$dest" --exclude-dir=node_modules 2>/dev/null | while read -r f; do
-    LC_ALL=C sed -i "s/famku/$name/g; s/Famku/$title/g; s/FAMKU/$upper/g" "$f"
+  grep -rIlE 'fondasi|Fondasi|FONDASI|famku|Famku|FAMKU' "$dest" --exclude-dir=node_modules 2>/dev/null | while read -r f; do
+    LC_ALL=C sed -i -E "s/fondasi|famku/$name/g; s/Fondasi|Famku/$title/g; s/FONDASI|FAMKU/$upper/g" "$f"
   done
   rm -rf "$tmp"
   if [ -f "$dest/app.env.example" ] && [ ! -e "$dest/app.env" ]; then

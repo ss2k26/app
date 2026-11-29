@@ -5,7 +5,7 @@ The code comes from the starter kit, <https://github.com/ss2k26/go-svelte-starte
 captcha, rate limiting, 2FA, SQLite or MySQL, Svelte 5 + Tailwind + shadcn-style UI). `platform new-app` downloads it.
 
 ```bash
-bin/platform new-app myapp go            # downloads the starter kit into htdocs/myapp (famku -> myapp), creates
+bin/platform new-app myapp go            # downloads the starter kit into htdocs/myapp (fondasi -> myapp), creates
                                          # htdocs/myapp/app.env with fresh secrets, and stacks/apps/myapp/{compose.yml,.env.*.example}
 bin/platform init
 bin/platform build-app myapp             # htdocs/myapp/Dockerfile -> local/myapp:latest
@@ -73,7 +73,7 @@ routing `.env`. Persistent data (the SQLite file) is the named volume `<app>_dat
 
 ### The starter kit download
 `new-app go` runs `git clone --depth 1` of `GO_STARTER_REPO` (default `https://github.com/ss2k26/go-svelte-starter-kit.git`,
-branch/tag with `GO_STARTER_REF`) and replaces `famku` / `Famku` / `FAMKU` with the app name. Offline or private fork:
+branch/tag with `GO_STARTER_REF`) and replaces `fondasi` / `Fondasi` / `FONDASI` with the app name. Offline or private fork:
 `GO_STARTER_DIR=/path/to/checkout bin/platform new-app myapp go`. If `htdocs/<app>` already has files they are kept and nothing is
 downloaded (bring your own code, same layout: `backend/ frontend/ Dockerfile`; the binary must be `/server` and answer `-healthcheck`).
 Databases are reachable by name on the shared `data` network, other apps at `http://<app>.app` (see README).
