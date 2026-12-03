@@ -1,5 +1,7 @@
 # Go apps (Go backend + Svelte/Vite SPA)
 
+> Rust apps use the same contract and stack layout: see [rust-apps.md](rust-apps.md).
+
 One container per app. The Go binary serves the API and, depending on `SPA_MODE`, the single-page app.
 The code comes from the starter kit, <https://github.com/ss2k26/go-svelte-starter-kit> (Go clean architecture, accounts,
 captcha, rate limiting, 2FA, SQLite or MySQL, Svelte 5 + Tailwind + shadcn-style UI). `platform new-app` downloads it.

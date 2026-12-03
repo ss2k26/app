@@ -186,10 +186,10 @@ cmd_versions() {             # software version inside each running container
   done
 }
 
-cmd_build_app() {            # build the image of a Go (or any Dockerfile) app: htdocs/<app>/Dockerfile -> local/<app>:latest
+cmd_build_app() {            # build the image of a Go / Rust (or any Dockerfile) app: htdocs/<app>/Dockerfile -> local/<app>:latest
   local name="${1:-}"; [ -n "$name" ] || die "usage: platform build-app <app> [docker build args, e.g. --build-arg VITE_API_URL=https://api.example.com --no-cache]"
   shift
-  local d="$ROOT/htdocs/$name"; [ -f "$d/Dockerfile" ] || die "$d/Dockerfile not found (create the app with: platform new-app <name> go)"
+  local d="$ROOT/htdocs/$name"; [ -f "$d/Dockerfile" ] || die "$d/Dockerfile not found (create the app with: platform new-app <name> go|rust)"
   info "$name: docker build -> local/$name:latest"
   docker build --pull -t "local/$name:latest" "$@" "$d"
 }
@@ -273,34 +273,41 @@ cmd_certs() {
   info "client trust file: $ROOT/certs/rootCA.crt   (Windows: windows\\1-install-cert.bat)"
 }
 
-# ---- Go starter kit ------------------------------------------------------------------------
+# ---- starter kits (go | rust) --------------------------------------------------------------
 GO_STARTER_REPO_DEFAULT="https://github.com/ss2k26/go-svelte-starter-kit.git"
+RUST_STARTER_REPO_DEFAULT="https://github.com/ss2k26/rust-svelte-starter-kit.git"
 
-# Download the starter kit (GO_STARTER_REPO / GO_STARTER_REF, or a local folder GO_STARTER_DIR) into htdocs/<name>:
-# rename fondasi -> <name>, create app.env with fresh secrets.
-fetch_go_starter() {
-  local name="$1" dest="$ROOT/htdocs/$1" tmp src repo ref upper title pepper hmac
+# Download the starter kit of <type> into htdocs/<name>. Source: <TYPE>_STARTER_REPO / <TYPE>_STARTER_REF, or a local
+# folder <TYPE>_STARTER_DIR (TYPE = GO | RUST). Renames fondasi -> <name> and creates app.env with fresh secrets.
+fetch_starter() {
+  local name="$1" type="$2" dest="$ROOT/htdocs/$1" tmp src repo ref upper title ident pepper hmac T v
+  T="$(printf '%s' "$type" | tr a-z A-Z)"
   if [ -d "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
     warn "htdocs/$name is not empty: keeping your code, no starter kit copied"; return 0
   fi
   tmp="$(mktemp -d)"
-  if [ -n "${GO_STARTER_DIR:-}" ]; then
-    [ -d "$GO_STARTER_DIR" ] || die "GO_STARTER_DIR=$GO_STARTER_DIR is not a folder"
-    src="$GO_STARTER_DIR"; info "go starter kit: $src"
+  v="${T}_STARTER_DIR"
+  if [ -n "${!v:-}" ]; then
+    [ -d "${!v}" ] || die "$v=${!v} is not a folder"
+    src="${!v}"; info "$type starter kit: $src"
   else
-    repo="${GO_STARTER_REPO:-$GO_STARTER_REPO_DEFAULT}"; ref="${GO_STARTER_REF:-}"
-    command -v git >/dev/null || die "git is required to download the Go starter kit"
-    info "go starter kit: downloading $repo ${ref:+($ref)}"
+    v="${T}_STARTER_REPO"; local d="${T}_STARTER_REPO_DEFAULT"; repo="${!v:-${!d}}"
+    v="${T}_STARTER_REF"; ref="${!v:-}"
+    command -v git >/dev/null || die "git is required to download the $type starter kit"
+    info "$type starter kit: downloading $repo ${ref:+($ref)}"
     git clone --quiet --depth 1 ${ref:+--branch "$ref"} "$repo" "$tmp/src" 2>&1 | sed 's/^/   /' || true
-    [ -f "$tmp/src/Dockerfile" ] && [ -d "$tmp/src/backend" ] || { rm -rf "$tmp"; die "could not download a Go starter kit from $repo (offline, private or empty repo: set GO_STARTER_REPO / GO_STARTER_DIR). Nothing was created."; }
+    [ -f "$tmp/src/Dockerfile" ] && [ -d "$tmp/src/backend" ] || { rm -rf "$tmp"; die "could not download a $type starter kit from $repo (offline, private or empty repo: set ${T}_STARTER_REPO / ${T}_STARTER_DIR). Nothing was created."; }
     src="$tmp/src"
   fi
   mkdir -p "$dest"
-  ( cd "$src" && tar --exclude=.git --exclude=node_modules --exclude=app.env -cf - . ) | ( cd "$dest" && tar -xf - )
+  ( cd "$src" && tar --exclude=.git --exclude=node_modules --exclude=target --exclude=app.env -cf - . ) | ( cd "$dest" && tar -xf - )
   # fondasi -> <name>   Fondasi -> Name   FONDASI -> NAME (env var style: - becomes _)
-  # famku is the kit's former name: still replaced, for older refs (GO_STARTER_REF) and local copies (GO_STARTER_DIR)
-  upper="$(printf '%s' "$name" | tr 'a-z-' 'A-Z_')"; title="$(printf '%s' "${name:0:1}" | tr a-z A-Z)${name:1}"
-  grep -rIlE 'fondasi|Fondasi|FONDASI|famku|Famku|FAMKU' "$dest" --exclude-dir=node_modules 2>/dev/null | while read -r f; do
+  # famku is the kit's former name: still replaced, for older refs (<TYPE>_STARTER_REF) and local copies (<TYPE>_STARTER_DIR)
+  upper="$(printf '%s' "$name" | tr 'a-z-' 'A-Z_')"; title="$(printf '%s' "${name:0:1}" | tr a-z A-Z)${name:1}"; ident="${name//-/_}"
+  if [ "$type" = rust ]; then   # a Rust crate path (use fondasi::x) cannot contain "-": my-app is my_app in code
+    grep -rIl --include='*.rs' -E 'fondasi|famku' "$dest" 2>/dev/null | while read -r f; do LC_ALL=C sed -i -E "s/fondasi|famku/$ident/g" "$f"; done
+  fi
+  grep -rIlE 'fondasi|Fondasi|FONDASI|famku|Famku|FAMKU' "$dest" --exclude-dir=node_modules --exclude-dir=target 2>/dev/null | while read -r f; do
     LC_ALL=C sed -i -E "s/fondasi|famku/$name/g; s/Fondasi|Famku/$title/g; s/FONDASI|FAMKU/$upper/g" "$f"
   done
   rm -rf "$tmp"
@@ -314,10 +321,10 @@ fetch_go_starter() {
 
 cmd_new_app() {
   local name="${1:-}" type="${2:-laravel}" ver="${3:-7.2}"
-  [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "usage: platform new-app <name> [laravel|php|go] [php-version]   (name: a-z 0-9 -)"
-  [ -d "$STACKS/apps/_templates/$type" ] || die "unknown type '$type' (laravel|php|go)"
+  [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "usage: platform new-app <name> [laravel|php|go|rust] [php-version]   (name: a-z 0-9 -)"
+  [ -d "$STACKS/apps/_templates/$type" ] || die "unknown type '$type' (laravel|php|go|rust)"
   local d="$STACKS/apps/$name"; [ ! -e "$d" ] || die "$d already exists"
-  [ "$type" != go ] || fetch_go_starter "$name"      # first: a failed download leaves nothing behind
+  case "$type" in go|rust) fetch_starter "$name" "$type";; esac      # first: a failed download leaves nothing behind
   mkdir -p "$d" "$ROOT/htdocs/$name"
   cp "$STACKS/apps/_templates/$type/compose.yml" "$d/compose.yml"
   # next free IP:port entrypoint (8443 is Portainer's)
@@ -326,19 +333,20 @@ cmd_new_app() {
     grep -qshE "^(APP|STIRLING|DBGATE)_IP_EP=ip-$p" "$STACKS"/apps/*/.env.*example "$STACKS"/tools/*/.env.*example 2>/dev/null || { ep="ip-$p"; break; }
   done
   [ -n "$ep" ] || { ep="ip-8450"; warn "all pre-declared IP ports (8444-8450) are used; see docs/production.md to add more"; }
-  if [ "$type" = go ]; then
+  if [ "$type" = go ] || [ "$type" = rust ]; then
+    local memhint="# GOMEMLIMIT=100MiB"; [ "$type" = rust ] && memhint="# (Rust: no GC limit to set; 128m is plenty, argon2 needs ~50 MB per login)"
     cat > "$d/.env.dev.example" <<EOF
 APP_NAME=$name
 APP_ROOT=/app
 TZ=Asia/Jakarta
 # dev: https://$name.mysite.test
 APP_HOST_DEV=$name.mysite.test
-# --- SPA: embedded (inside the Go binary) | dir (files in data/spa/$name) | external (CDN/web hosting) | none
+# --- SPA: embedded (inside the binary) | dir (files in data/spa/$name) | external (CDN/web hosting) | none
 SPA_MODE=embedded
 # Image: built here (platform build-app $name) or pulled from a registry:
 # APP_IMAGE=ghcr.io/yourorg/$name:1.0.0
 # APP_MEM_LIMIT=128m
-# GOMEMLIMIT=100MiB
+$memhint
 # Secrets and app settings are in htdocs/$name/app.env (next to the code, git-ignored by the app).
 EOF
     cat > "$d/.env.prod.example" <<EOF
@@ -363,9 +371,9 @@ SPA_MODE=embedded
 # APP_IMAGE=ghcr.io/yourorg/$name:1.0.0
 # APP_MEM_LIMIT=128m
 EOF
-    info "created stacks/apps/$name  (go, IP entrypoint $ep)"
+    info "created stacks/apps/$name  ($type, IP entrypoint $ep)"
     echo "   code + settings: htdocs/$name  (edit htdocs/$name/app.env: PUBLIC_URL, mail, captcha, database)"
-    echo "   then:  platform init && platform build-app $name && platform up $name      (docs/go-apps.md)"
+    echo "   then:  platform init && platform build-app $name && platform up $name      (docs/$([ "$type" = rust ] && echo rust || echo go)-apps.md)"
     return 0
   fi
   cat > "$d/.env.dev.example" <<EOF
@@ -444,7 +452,7 @@ cmd_sync_apps() {
   [ "$apply" -eq 1 ] || info "dry run - nothing is changed. --diff shows the changes, --apply writes them."
   for n in "${names[@]}"; do
     d="$STACKS/apps/$n"; [ -f "$d/compose.yml" ] || { warn "$n: no compose.yml, skipped"; continue; }
-    if grep -q 'SPA_MODE:' "$d/compose.yml"; then type=go
+    if grep -q 'SPA_MODE:' "$d/compose.yml"; then if grep -q 'GOMEMLIMIT' "$d/compose.yml"; then type=go; else type=rust; fi
     elif grep -q 'WEB_ROOT: /var/www/html/public' "$d/compose.yml" || grep -q 'vendor:/var/www/html/vendor' "$d/compose.yml"; then type=laravel; else type=php; fi
     tpl="$STACKS/apps/_templates/$type/compose.yml"
     extra=""; for s in $(services_of "$d/compose.yml"); do case "$s" in php|web|dbproxy|app) ;; *) extra="$extra $s";; esac; done
@@ -516,7 +524,7 @@ platform - manage the container platform  (root: $ROOT, mode: $(mode))
   dc <stack> <args...>         raw docker compose for that stack   e.g. dc bengkel run --rm php php artisan migrate
   config <stack>               rendered compose (after env substitution)
   certs [--force]              (re)generate the Traefik certificate and reload Traefik
-  new-app <name> [laravel|php|go] [php-version]
+  new-app <name> [laravel|php|go|rust] [php-version]
   sync-apps [app...] [--diff] [--apply] [--up] [--force]
                                bring apps in step with stacks/apps/_templates (compose + env examples); dry run by default
   build-app <app> [docker build args]
