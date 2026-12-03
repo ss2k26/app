@@ -10,6 +10,8 @@ container (OOM) instead of the whole server swapping to death. All caps are vari
 |---|---|---|---|---|
 | traefik | `TRAEFIK_MEM_LIMIT` | 256m | | uses ~50-100 MB |
 | portainer | `PORTAINER_MEM_LIMIT` | 256m | | ~100-200 MB |
+| stirling-pdf | `STIRLING_MEM_LIMIT` | 4g | 4g | Java; docs suggest 4g for `latest`, 2g for `ultra-lite`. A ceiling, idle use is far lower |
+| dbgate | `DBGATE_MEM_LIMIT` | 384m | | Node app, ~150-250 MB |
 | dev dns (dnsmasq) | `DNS_MEM_LIMIT` | 64m | | tiny |
 | mysql56 | `MYSQL56_MEM_LIMIT` | 512m | 2g | default `low-memory` cnf; `production` cnf has a 1G buffer pool |
 | mysql84 | `MYSQL84_MEM_LIMIT` | 768m | 2g | 8.4 needs more baseline than 5.6 |

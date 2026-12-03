@@ -1,0 +1,61 @@
+# Stirling-PDF (merge, split, convert, OCR, sign, compress ...) behind Traefik. One service, own data in named volumes.
+# Image variants (STIRLING_TAG): latest (login + admin, ~4 GB RAM suggested) | latest-fat (+ more converters, 6 GB) |
+# latest-ultra-lite (small, 2 GB, NO login: only on a private network). Pin a version for production: STIRLING_TAG=<version>.
+# Other PHP/Go apps on this platform can call it at http://stirling-pdf.app (network "apps"), no public route needed.
+# Routing (same three modes as apps): dev STIRLING_HOST_DEV | domain STIRLING_HOST_PROD (+ACME_RESOLVER=le) | ip STIRLING_IP_HOST + STIRLING_IP_EP
+name: stirling-pdf
+
+services:
+  stirling-pdf:
+    image: stirlingtools/stirling-pdf:${STIRLING_TAG:-latest}
+    container_name: stirling-pdf
+    restart: unless-stopped
+    mem_limit: ${STIRLING_MEM_LIMIT:-4g}          # docs suggest 4g for "latest"; small files work with less, raise it on OOM kills
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: ${TZ:-UTC}
+      SYSTEM_DEFAULTLOCALE: ${STIRLING_LOCALE:-en-US}
+      # true = users must sign in (first login admin / stirling, you are asked to change it). Keep true on any public route.
+      SECURITY_ENABLELOGIN: ${STIRLING_LOGIN:-true}
+    volumes:
+      - configs:/configs               # settings.yml, users database (always persist)
+      - storage:/storage               # saved files (always persist)
+      - tessdata:/usr/share/tessdata   # extra OCR languages
+      - logs:/logs
+    networks:
+      edge: {}
+      apps:
+        aliases:
+          - stirling-pdf.app
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=edge"
+      - "traefik.http.services.stirling-pdf.loadbalancer.server.port=8080"
+      # A) dev: https://stirling.mysite.test
+      - "traefik.http.routers.stirling-pdf-dev.rule=Host(`${STIRLING_HOST_DEV:-disabled.invalid}`)"
+      - "traefik.http.routers.stirling-pdf-dev.entrypoints=websecure"
+      - "traefik.http.routers.stirling-pdf-dev.tls=true"
+      # B) public domain (Let's Encrypt)
+      - "traefik.http.routers.stirling-pdf-prod.rule=Host(`${STIRLING_HOST_PROD:-disabled.invalid}`)"
+      - "traefik.http.routers.stirling-pdf-prod.entrypoints=websecure"
+      - "traefik.http.routers.stirling-pdf-prod.tls=true"
+      - "traefik.http.routers.stirling-pdf-prod.tls.certresolver=${ACME_RESOLVER:-}"
+      # C) server IP + custom port
+      - "traefik.http.routers.stirling-pdf-ip.rule=Host(`${STIRLING_IP_HOST:-disabled.invalid}`)"
+      - "traefik.http.routers.stirling-pdf-ip.entrypoints=${STIRLING_IP_EP:-websecure}"
+      - "traefik.http.routers.stirling-pdf-ip.tls=true"
+
+volumes:
+  configs: {}
+  storage: {}
+  tessdata: {}
+  logs: {}
+
+networks:
+  edge:
+    external: true
+    name: edge
+  apps:
+    external: true
+    name: apps

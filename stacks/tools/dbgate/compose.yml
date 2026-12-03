@@ -1,0 +1,83 @@
+# DbGate (web SQL / NoSQL client) behind Traefik. Joins the "data" network, so databases are reached by stack name:
+# mysql56, mysql84, mysql97, mariadb, postgres (see the DBGATE_* connection examples in .env.*.example).
+# The web login is mandatory (DBGATE_LOGIN / DBGATE_PASSWORD): DbGate has no users of its own and can read every database it can reach.
+# Routing (same three modes as apps): dev DBGATE_HOST_DEV | domain DBGATE_HOST_PROD (+ACME_RESOLVER=le) | ip DBGATE_IP_HOST + DBGATE_IP_EP
+name: dbgate
+
+services:
+  dbgate:
+    image: dbgate/dbgate:${DBGATE_TAG:-alpine}
+    container_name: dbgate
+    restart: unless-stopped
+    mem_limit: ${DBGATE_MEM_LIMIT:-384m}
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: ${TZ:-UTC}
+      LOGIN: ${DBGATE_LOGIN:?set DBGATE_LOGIN in stacks/tools/dbgate/.env}
+      PASSWORD: ${DBGATE_PASSWORD:?set DBGATE_PASSWORD in stacks/tools/dbgate/.env}
+      # Predefined connections (optional). Ids are free names; the engine plugin is required for each:
+      CONNECTIONS: ${DBGATE_CONNECTIONS:-}
+      LABEL_mysql84: MySQL 8.4
+      SERVER_mysql84: mysql84
+      PORT_mysql84: "3306"
+      USER_mysql84: ${DBGATE_MYSQL84_USER:-root}
+      PASSWORD_mysql84: ${DBGATE_MYSQL84_PASSWORD:-}
+      ENGINE_mysql84: mysql@dbgate-plugin-mysql
+      LABEL_mysql97: MySQL 9.7
+      SERVER_mysql97: mysql97
+      PORT_mysql97: "3306"
+      USER_mysql97: ${DBGATE_MYSQL97_USER:-root}
+      PASSWORD_mysql97: ${DBGATE_MYSQL97_PASSWORD:-}
+      ENGINE_mysql97: mysql@dbgate-plugin-mysql
+      LABEL_mariadb: MariaDB
+      SERVER_mariadb: mariadb
+      PORT_mariadb: "3306"
+      USER_mariadb: ${DBGATE_MARIADB_USER:-root}
+      PASSWORD_mariadb: ${DBGATE_MARIADB_PASSWORD:-}
+      ENGINE_mariadb: mysql@dbgate-plugin-mysql
+      LABEL_mysql56: MySQL 5.6
+      SERVER_mysql56: mysql56
+      PORT_mysql56: "3306"
+      USER_mysql56: ${DBGATE_MYSQL56_USER:-root}
+      PASSWORD_mysql56: ${DBGATE_MYSQL56_PASSWORD:-}
+      ENGINE_mysql56: mysql@dbgate-plugin-mysql
+      LABEL_postgres: PostgreSQL 17
+      SERVER_postgres: postgres
+      PORT_postgres: "5432"
+      USER_postgres: ${DBGATE_POSTGRES_USER:-postgres}
+      PASSWORD_postgres: ${DBGATE_POSTGRES_PASSWORD:-}
+      ENGINE_postgres: postgres@dbgate-plugin-postgres
+    volumes:
+      - data:/root/.dbgate             # saved connections, query history, favourites
+    networks:
+      edge: {}
+      data: {}
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=edge"
+      - "traefik.http.services.dbgate.loadbalancer.server.port=3000"
+      # A) dev: https://dbgate.mysite.test
+      - "traefik.http.routers.dbgate-dev.rule=Host(`${DBGATE_HOST_DEV:-disabled.invalid}`)"
+      - "traefik.http.routers.dbgate-dev.entrypoints=websecure"
+      - "traefik.http.routers.dbgate-dev.tls=true"
+      # B) public domain (Let's Encrypt)
+      - "traefik.http.routers.dbgate-prod.rule=Host(`${DBGATE_HOST_PROD:-disabled.invalid}`)"
+      - "traefik.http.routers.dbgate-prod.entrypoints=websecure"
+      - "traefik.http.routers.dbgate-prod.tls=true"
+      - "traefik.http.routers.dbgate-prod.tls.certresolver=${ACME_RESOLVER:-}"
+      # C) server IP + custom port
+      - "traefik.http.routers.dbgate-ip.rule=Host(`${DBGATE_IP_HOST:-disabled.invalid}`)"
+      - "traefik.http.routers.dbgate-ip.entrypoints=${DBGATE_IP_EP:-websecure}"
+      - "traefik.http.routers.dbgate-ip.tls=true"
+
+volumes:
+  data: {}
+
+networks:
+  edge:
+    external: true
+    name: edge
+  data:
+    external: true
+    name: data

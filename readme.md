@@ -25,6 +25,9 @@ One layout for a Windows/WSL dev PC and a VPS. Same compose files everywhere; on
 │   ├── databases/
 │   │   ├── mysql56/ mysql84/ mysql97/ mariadb/ postgres/                  (network: data)
 │   │   └── remote/                dev: Windows-host MySQL / VPS databases -> apps
+│   ├── tools/                     ready-made Docker apps (not your code)
+│   │   ├── stirling-pdf/          PDF toolkit                     (edge, apps)
+│   │   └── dbgate/                web SQL / NoSQL client          (edge, data)
 │   └── apps/
 │       ├── _shared/nginx.conf.template   one nginx config for all apps
 │       ├── _templates/{laravel,php,go}/  source for `platform new-app` (go = compose only; the app code comes from the starter kit repo)
@@ -138,4 +141,4 @@ bin/platform down bengkel -- --volumes     # args after -- go straight to docker
 `bin/platform dc <stack> ...` is `docker compose` with the right `-f`/`--env-file`; `platform config <stack>` prints the result.
 
 ## Docs
-[architecture](docs/architecture.md) · [databases](docs/databases.md) · [remote-db](docs/remote-db.md) · [windows-dev](docs/windows-dev.md) · [production](docs/production.md) · [portainer](docs/portainer.md) · [migration from the old layout](docs/migration.md) · [fast-copy](docs/fast-copy.md) · [faster-on-windows](docs/faster-on-windows.md)
+[architecture](docs/architecture.md) · [databases](docs/databases.md) · [remote-db](docs/remote-db.md) · [windows-dev](docs/windows-dev.md) · [production](docs/production.md) · [portainer](docs/portainer.md) · [tools](docs/tools.md) · [migration from the old layout](docs/migration.md) · [fast-copy](docs/fast-copy.md) · [faster-on-windows](docs/faster-on-windows.md)

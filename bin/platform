@@ -71,7 +71,7 @@ cmd_init() {
   command -v docker >/dev/null || die "docker not found"
   [ -f "$GLOBAL_ENV" ] || { sed "s/^PLATFORM_ENV=.*/PLATFORM_ENV=$m/" "$ROOT/.env.example" > "$GLOBAL_ENV"; info "created .env (PLATFORM_ENV=$m)"; }
   ensure_networks
-  mkdir -p "$ROOT"/{htdocs,certs} "$ROOT"/data/{ssh,traefik/letsencrypt,portainer,mysql56,mysql84,mysql97,mariadb,postgres17}
+  mkdir -p "$ROOT"/{htdocs,certs} "$ROOT"/data/{ssh,traefik/letsencrypt,portainer,mysql56,mysql84,mysql97,mariadb,postgres17}   # tools keep their data in Docker volumes
   local d
   for d in "$STACKS"/*/*/; do
     d="${d%/}"; [[ "$d" == */_* ]] && continue; [ -f "$d/compose.yml" ] || continue
@@ -98,11 +98,11 @@ each_stack() {               # each_stack <docker compose args...>   (uses STACK
 }
 
 # ---- updating --------------------------------------------------------------------------------
-running_stack_dirs() {       # stack dirs (under stacks/{core,databases,apps}) that have running containers
+running_stack_dirs() {       # stack dirs (under stacks/{core,databases,tools,apps}) that have running containers
   local p d g
   while read -r p; do
     [ -n "$p" ] || continue
-    for g in core apps databases; do d="$STACKS/$g/$p"; [ -f "$d/compose.yml" ] && echo "$d"; done
+    for g in core apps tools databases; do d="$STACKS/$g/$p"; [ -f "$d/compose.yml" ] && echo "$d"; done
   done < <(docker ps --format '{{.Label "com.docker.compose.project"}}' | sort -u)
 }
 
@@ -194,7 +194,7 @@ cmd_build_app() {            # build the image of a Go (or any Dockerfile) app: 
   docker build --pull -t "local/$name:latest" "$@" "$d"
 }
 
-cmd_mem() {                  # live memory per group (core / databases / apps), per stack; -v = per container
+cmd_mem() {                  # live memory per group (core / databases / tools / apps), per stack; -v = per container
   local verbose=0 total; [ "${1:-}" = "-v" ] || [ "${1:-}" = "--containers" ] && verbose=1
   total="$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)"
   { docker ps --format 'P|{{.Names}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.project.working_dir"}}'
@@ -206,11 +206,11 @@ cmd_mem() {                  # live memory per group (core / databases / apps), 
     $1=="P" { proj[$2]=($3==""?$2:$3); dir[$2]=$4; next }
     $1=="S" { split($3,a," / "); used[$2]=bytes(a[1]); lim[$2]=bytes(a[2]); order[++n]=$2 }
     END {
-      split("core databases apps other",G," ")
-      for (g=1; g<=4; g++) {
+      split("core databases tools apps other",G," ")
+      for (g=1; g<=5; g++) {
         gname=G[g]; gu=0; gl=0; gunl=0; header=0; delete su; delete sl; delete sc; delete sunl; ns=0; delete seen
         for (k=1; k<=n; k++) { c=order[k]; d=dir[c]; grp="other"
-          if (d ~ /\/stacks\/core\//) grp="core"; else if (d ~ /\/stacks\/databases\//) grp="databases"; else if (d ~ /\/stacks\/apps\//) grp="apps"
+          if (d ~ /\/stacks\/core\//) grp="core"; else if (d ~ /\/stacks\/databases\//) grp="databases"; else if (d ~ /\/stacks\/tools\//) grp="tools"; else if (d ~ /\/stacks\/apps\//) grp="apps"
           if (grp != gname) continue
           if (!header) { printf "\n%s\n", toupper(gname); header=1 }
           st=proj[c]; if (!(st in seen)) { seen[st]=1; stk[++ns]=st }
@@ -323,7 +323,7 @@ cmd_new_app() {
   # next free IP:port entrypoint (8443 is Portainer's)
   local p ep=""
   for p in 8444 8445 8446 8447 8448 8449 8450; do
-    grep -qsh "^APP_IP_EP=ip-$p" "$STACKS"/apps/*/.env.*example 2>/dev/null || { ep="ip-$p"; break; }
+    grep -qshE "^(APP|STIRLING|DBGATE)_IP_EP=ip-$p" "$STACKS"/apps/*/.env.*example "$STACKS"/tools/*/.env.*example 2>/dev/null || { ep="ip-$p"; break; }
   done
   [ -n "$ep" ] || { ep="ip-8450"; warn "all pre-declared IP ports (8444-8450) are used; see docs/production.md to add more"; }
   if [ "$type" = go ]; then
@@ -524,7 +524,7 @@ platform - manage the container platform  (root: $ROOT, mode: $(mode))
   update [stack...] [--build] [--databases] [--keep-images]
                                pull newer images + recreate what changed (running core + apps by default)
   versions                     nginx / PHP / traefik / database versions of the running containers
-  mem [-v]                     memory used vs. cap, grouped core / databases / apps (-v: per container)
+  mem [-v]                     memory used vs. cap, grouped core / databases / tools / apps (-v: per container)
   list | status
   portainer-import <stack>     (experimental) create the stack in Portainer from its file via the API
 EOF
