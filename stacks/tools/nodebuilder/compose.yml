@@ -1,0 +1,35 @@
+# Node builder: ONE central Node.js toolchain for every app on the platform (and for the Ubuntu/Debian host).
+# Nothing runs permanently: the service is started per command with `platform node ...` (docker compose run --rm),
+# builds, and disappears. Apps keep node out of their own images (PHP / nginx / Go / distroless stay small).
+#
+#   platform node <app>                       install + build htdocs/<app> (npm | pnpm | yarn picked from the lockfile)
+#   platform node <app> npm run build -- --mode staging
+#   platform node --here -- npm install       build the project in the current directory (any folder, e.g. on the host)
+#   platform node-shims                       `node`, `npm`, `npx`, `pnpm`, `yarn` commands on the host that run in this container
+#
+# The platform passes NODE_WORKDIR (the one project folder, mounted at /work), NODE_UID/NODE_GID (files stay yours, not root's),
+# NODE_VERSION (from the project's .nvmrc / .node-version, else the default below) and NODE_CACHE_DIR.
+name: nodebuilder
+
+services:
+  node:
+    profiles: [builder]                  # never started by `platform up`; `platform node` runs it on demand
+    image: node:${NODE_VERSION:-22}-${NODE_FLAVOR:-bookworm-slim}
+    init: true
+    user: "${NODE_UID:-0}:${NODE_GID:-0}"
+    working_dir: /work
+    mem_limit: ${NODE_MEM_LIMIT:-1536m}   # vite / webpack builds can need 1-2 GB; only used while a build runs
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      HOME: /cache/home
+      npm_config_cache: /cache/npm
+      npm_config_update_notifier: "false"
+      npm_config_fund: "false"
+      YARN_CACHE_FOLDER: /cache/yarn
+      COREPACK_HOME: /cache/corepack
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      TZ: ${TZ:-UTC}
+    volumes:
+      - "${NODE_WORKDIR:?start it with platform node}:/work"
+      - "${NODE_CACHE_DIR:?start it with platform node}:/cache"

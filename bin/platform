@@ -71,7 +71,7 @@ cmd_init() {
   command -v docker >/dev/null || die "docker not found"
   [ -f "$GLOBAL_ENV" ] || { sed "s/^PLATFORM_ENV=.*/PLATFORM_ENV=$m/" "$ROOT/.env.example" > "$GLOBAL_ENV"; info "created .env (PLATFORM_ENV=$m)"; }
   ensure_networks
-  mkdir -p "$ROOT"/{htdocs,certs} "$ROOT"/data/{ssh,traefik/letsencrypt,portainer,mysql56,mysql84,mysql97,mariadb,postgres17}   # tools keep their data in Docker volumes
+  mkdir -p "$ROOT"/{htdocs,certs} "$ROOT"/data/{ssh,traefik/letsencrypt,portainer,mysql56,mysql84,mysql97,mariadb,postgres17,node-cache}   # tools keep their data in Docker volumes
   local d
   for d in "$STACKS"/*/*/; do
     d="${d%/}"; [[ "$d" == */_* ]] && continue; [ -f "$d/compose.yml" ] || continue
@@ -184,6 +184,81 @@ cmd_versions() {             # software version inside each running container
     v="$(docker exec "$c" sh -c "$cmd" 2>/dev/null | head -1 | sed 's/^nginx version: //')"
     printf '%-34s %-34s %s\n' "$c" "$img" "${v:-?}"
   done
+}
+
+# ---- node builder ---------------------------------------------------------------------------
+# platform node <app>|--dir PATH|--here [--node VER] [--pull] [-p HOST:CONTAINER] [--] [command...]
+# Runs a command (default: install + build) in the central node builder stack (stacks/tools/nodebuilder), with only that one
+# project folder mounted. Files it creates belong to you; the npm/pnpm/yarn cache is shared in data/node-cache.
+cmd_node() {
+  local app="" dir="" ver="" pull=0 pub=() cmd=() a
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --dir)     [ $# -ge 2 ] && [ -d "$2" ] || die "--dir needs an existing folder"; dir="$(cd "$2" && pwd)"; shift 2;;
+      --here)    dir="$PWD"; shift;;
+      --node)    [ $# -ge 2 ] || die "--node needs a version (22, 20 ...)"; ver="$2"; shift 2;;
+      --pull)    pull=1; shift;;
+      -p|--publish) [ $# -ge 2 ] || die "$1 needs HOST:CONTAINER"; pub+=(-p "$2"); shift 2;;
+      --)        shift; cmd=("$@"); break;;
+      -*)        die "unknown option '$1' (platform node <app> [--node VER] [--pull] [-p H:C] [--] [command...])";;
+      *)         if [ -z "$dir" ] && [ -z "$app" ]; then app="$1"; shift; else cmd=("$@"); break; fi;;
+    esac
+  done
+  command -v docker >/dev/null || die "docker not found"
+  if [ -n "$app" ]; then
+    dir="$ROOT/htdocs/$app"; [ -d "$dir" ] || die "htdocs/$app not found (platform node <app>, or --dir PATH, or --here)"
+  fi
+  [ -n "$dir" ] || die "usage: platform node <app> | --dir PATH | --here  [--node VER] [--pull] [-p H:C] [--] [command...]"
+  local stack="$STACKS/tools/nodebuilder"; [ -f "$stack/compose.yml" ] || die "stacks/tools/nodebuilder is missing"
+  # Node major: --node, else .nvmrc / .node-version ("v20.11.0", "20", "lts/*" -> 20 / 20 / default), else the stack default
+  if [ -z "$ver" ]; then
+    local f v
+    for f in .nvmrc .node-version; do
+      [ -f "$dir/$f" ] || continue
+      v="$(tr -d ' \r\n' < "$dir/$f" | sed 's/^v//')"; v="${v%%.*}"
+      [[ "$v" =~ ^[0-9]+$ ]] && { ver="$v"; break; }
+    done
+  fi
+  [[ -z "$ver" || "$ver" =~ ^[0-9]+(\.[0-9]+){0,2}$|^lts$|^current$ ]] || die "invalid Node version '$ver'"
+  mkdir -p "$ROOT/data/node-cache/home"
+  [ -f "$stack/.env" ] || cp "$stack/.env.$(mode).example" "$stack/.env" 2>/dev/null || true
+  export NODE_WORKDIR="$dir" NODE_CACHE_DIR="$ROOT/data/node-cache" NODE_UID="$(id -u)" NODE_GID="$(id -g)"
+  [ -z "$ver" ] || export NODE_VERSION="$ver"
+  if [ "$pull" -eq 1 ]; then info "pulling the node image" >&2; run_dc "$stack" pull node; fi
+  local tty=(-T); [ -t 0 ] && [ -t 1 ] && tty=()
+  if [ "${#cmd[@]}" -eq 0 ]; then
+    # default: install exactly what the lockfile says, then run the build script
+    local flags="${NODE_NPM_FLAGS:-}"
+    cmd=(sh -c '
+      set -e
+      if   [ -f pnpm-lock.yaml ];   then corepack pnpm install --frozen-lockfile && corepack pnpm run build
+      elif [ -f yarn.lock ];        then if [ -f .yarnrc.yml ]; then corepack yarn install --immutable; else corepack yarn install --frozen-lockfile; fi && corepack yarn run build
+      elif [ -f package-lock.json ]; then npm ci '"$flags"' && npm run build
+      elif [ -f package.json ];     then npm install '"$flags"' && npm run build
+      else echo "no package.json in $(pwd)" >&2; exit 1; fi')
+  else
+    case "${cmd[0]}" in pnpm|yarn) cmd=(corepack "${cmd[@]}");; esac   # pnpm / yarn come from corepack (version pinned by "packageManager" in package.json)
+  fi
+  # progress goes to stderr: `npm -v` / `node -p ...` through the shims must keep a clean stdout
+  if [ "${cmd[0]}" = sh ]; then info "node ${NODE_VERSION:-default}: ${dir/#$HOME/~}  (install + build)" >&2
+  else info "node ${NODE_VERSION:-default}: ${dir/#$HOME/~}  ${cmd[*]}" >&2; fi
+  run_dc "$stack" run --rm ${tty[@]+"${tty[@]}"} ${pub[@]+"${pub[@]}"} node "${cmd[@]}"
+}
+
+# platform node-shims [DIR]: node, npm, npx, pnpm, yarn in DIR (default ~/.local/bin) that run through `platform node --here`,
+# so a host without Node.js (Ubuntu / Debian) can still build: `npm install && npm run build` in any project folder.
+cmd_node_shims() {
+  local dir="${1:-$HOME/.local/bin}" t me
+  me="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+  mkdir -p "$dir"
+  for t in node npm npx pnpm yarn; do
+    if [ -e "$dir/$t" ] && ! grep -qs 'platform node --here' "$dir/$t"; then warn "$dir/$t exists and is not ours: left alone"; continue; fi
+    printf '#!/bin/sh\n# written by platform node-shims: runs %s in the node builder container (current folder mounted)\nexec bash "%s" node --here -- %s "$@"\n' "$t" "$me" "$t" > "$dir/$t"
+    chmod 755 "$dir/$t"
+  done
+  info "shims in $dir  (node npm npx pnpm yarn)"
+  case ":$PATH:" in *":$dir:"*) ;; *) echo "   add to PATH:  echo 'export PATH=\"$dir:\$PATH\"' >> ~/.profile   (then log in again)";; esac
+  echo "   the real command runs inside the container; if the host also has Node.js, the shims shadow it while $dir is first in PATH"
 }
 
 cmd_build_app() {            # build the image of a Go / Rust (or any Dockerfile) app: htdocs/<app>/Dockerfile -> local/<app>:latest
@@ -527,6 +602,9 @@ platform - manage the container platform  (root: $ROOT, mode: $(mode))
   new-app <name> [laravel|php|go|rust] [php-version]
   sync-apps [app...] [--diff] [--apply] [--up] [--force]
                                bring apps in step with stacks/apps/_templates (compose + env examples); dry run by default
+  node <app>|--dir PATH|--here [--node VER] [--pull] [-p H:C] [-- cmd...]
+                               build with the central node builder stack (default: install + build); e.g. node shop
+  node-shims [dir]             node / npm / npx / pnpm / yarn on the host that run in the node builder (no Node.js install)
   build-app <app> [docker build args]
                                build htdocs/<app>/Dockerfile into local/<app>:latest (Go apps)
   update [stack...] [--build] [--databases] [--keep-images]
@@ -552,6 +630,7 @@ main() {
     list) cmd_list;;                status) cmd_status;;
     mem) cmd_mem "$@";;
     build-app) cmd_build_app "$@";;
+    node) cmd_node "$@";;          node-shims) cmd_node_shims "$@";;
     update) cmd_update "$@";;       versions) cmd_versions;;
     portainer-import) cmd_portainer_import "$@";;
     help|-h|--help) usage;;
