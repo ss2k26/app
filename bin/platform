@@ -323,7 +323,14 @@ cmd_config()  { [ $# -ge 1 ] || die "usage: platform config <stack>"; run_dc "$(
 cmd_logs()    { [ $# -ge 1 ] || die "usage: platform logs <stack> [service]"; local s="$1"; shift; run_dc "$(resolve_stack "$s")" logs -f --tail=100 "$@"; }
 cmd_dc()      { [ $# -ge 2 ] || die "usage: platform dc <stack> <docker compose args...>"; local s="$1"; shift; run_dc "$(resolve_stack "$s")" "$@"; }
 cmd_exec()    { [ $# -ge 3 ] || die "usage: platform exec <stack> <service> <cmd...>"; local s="$1" sv="$2"; shift 2; run_dc "$(resolve_stack "$s")" exec "$sv" "$@"; }
-cmd_sh()      { [ $# -ge 1 ] || die "usage: platform sh <stack> [service]"; local s="$1" sv="${2:-php}"; run_dc "$(resolve_stack "$s")" exec "$sv" bash 2>/dev/null || run_dc "$(resolve_stack "$s")" exec "$sv" sh; }
+cmd_sh() {
+  [ $# -ge 1 ] || die "usage: platform sh <stack> [service]   (default service: php, or app when the stack has no php service)"
+  local s="$1" sv="${2:-}" d; d="$(resolve_stack "$s")"
+  if [ -z "$sv" ]; then
+    if services_of "$d/compose.yml" | grep -qx php; then sv=php; else sv=app; fi
+  fi
+  run_dc "$d" exec "$sv" bash 2>/dev/null || run_dc "$d" exec "$sv" sh
+}
 
 cmd_status() {
   docker compose ls -a
@@ -673,7 +680,7 @@ platform - manage the container platform  (root: $ROOT, mode: $(mode))
                                no stack = PLATFORM_STACKS from .env (down = reverse order)
   logs <stack> [service]       follow logs
   exec <stack> <service> <cmd> run a command in a service         e.g. exec bengkel php composer install
-  sh <stack> [service]         shell (default service: php)
+  sh <stack> [service]         shell (default service: php, or app if there is no php service)
   dc <stack> <args...>         raw docker compose for that stack   e.g. dc bengkel run --rm php php artisan migrate
   config <stack>               rendered compose (after env substitution)
   certs [--force]              (re)generate the Traefik certificate and reload Traefik
