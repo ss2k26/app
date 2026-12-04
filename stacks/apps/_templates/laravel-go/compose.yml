@@ -1,0 +1,101 @@
+# App stack template - Laravel Go (BETA: laravel.com/go, Inertia + Vite frontend, one Go binary "app").
+# Containers, all from the same image (htdocs/<app>/Dockerfile -> local/<app>:latest):
+#   app        the web server (./app), health check GET /up
+#   queue      ./app queue:work   (QUEUE_CONNECTION=database by default; delete the block if the app has no jobs)
+#   scheduler  ./app schedule:run every minute - OFF by default, enable with COMPOSE_PROFILES=scheduler in the stack .env
+# Routing (same three modes as the other apps; unused ones stay on "disabled.invalid"):
+#   dev: APP_HOST_DEV | domain: APP_HOST_PROD (+ACME_RESOLVER=le) | ip: APP_IP_HOST + APP_IP_EP
+# Settings: htdocs/<app>/app.env (APP_KEY, DATABASE_URL ...). Host variables override .env in Laravel Go, so this file is the source of truth.
+# Files that must be writable (uploads, logs, SQLite) live in the named volume <app>_storage mounted at /srv/storage.
+# One-off commands (migrations ...):  platform app-cmd <app> migrate --force
+name: ${APP_NAME:?APP_NAME is required}
+
+x-common: &common
+  image: ${APP_IMAGE:-local/${APP_NAME}:latest}
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp
+  security_opt:
+    - no-new-privileges:true
+  env_file:
+    - path: ${APP_ROOT:-/app}/htdocs/${APP_NAME}/app.env
+      required: false
+  environment: &env
+    TZ: ${TZ:-UTC}
+    APP_ENV: ${APP_ENV:-production}
+    APP_DEBUG: ${APP_DEBUG:-false}
+    APP_BASE_PATH: /srv
+    SERVER_HOST: 0.0.0.0
+    SERVER_PORT: ${APP_PORT:-8000}
+    SERVER_SHUTDOWN_TIMEOUT: ${SERVER_SHUTDOWN_TIMEOUT:-8}      # stays below docker's 10 s stop timeout
+    SERVER_MAX_CONNECTIONS: ${SERVER_MAX_CONNECTIONS:-2048}
+  volumes:
+    - storage:/srv/storage
+
+services:
+  app:
+    <<: *common
+    mem_limit: ${APP_MEM_LIMIT:-256m}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:${APP_PORT:-8000}/up"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      edge: {}          # Traefik
+      apps:             # app-to-app calls: other apps reach this one at http://${APP_NAME}.app:8000
+        aliases:
+          - ${APP_NAME}.app
+      data: {}          # databases: postgres / mysql84 / mariadb ...
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=edge"
+      - "traefik.http.services.${APP_NAME}.loadbalancer.server.port=${APP_PORT:-8000}"
+      # A) dev
+      - "traefik.http.routers.${APP_NAME}-dev.rule=Host(`${APP_HOST_DEV:-disabled.invalid}`)"
+      - "traefik.http.routers.${APP_NAME}-dev.entrypoints=websecure"
+      - "traefik.http.routers.${APP_NAME}-dev.tls=true"
+      # B) public domain (+ optional second host, e.g. www)
+      - "traefik.http.routers.${APP_NAME}-prod.rule=Host(`${APP_HOST_PROD:-disabled.invalid}`) || Host(`${APP_HOST_PROD_ALT:-${APP_HOST_PROD:-disabled.invalid}}`)"
+      - "traefik.http.routers.${APP_NAME}-prod.entrypoints=websecure"
+      - "traefik.http.routers.${APP_NAME}-prod.tls=true"
+      - "traefik.http.routers.${APP_NAME}-prod.tls.certresolver=${ACME_RESOLVER:-}"
+      # C) server IP + custom port
+      - "traefik.http.routers.${APP_NAME}-ip.rule=Host(`${APP_IP_HOST:-disabled.invalid}`)"
+      - "traefik.http.routers.${APP_NAME}-ip.entrypoints=${APP_IP_EP:-websecure}"
+      - "traefik.http.routers.${APP_NAME}-ip.tls=true"
+
+  queue:
+    <<: *common
+    command: ["queue:work"]
+    mem_limit: ${QUEUE_MEM_LIMIT:-192m}
+    stop_grace_period: 20s
+    networks:
+      data: {}
+      apps: {}
+
+  scheduler:
+    <<: *common
+    profiles: ["scheduler"]
+    entrypoint: ["sh", "-c", "while true; do /srv/app schedule:run; sleep 60; done"]
+    command: []
+    mem_limit: ${SCHEDULER_MEM_LIMIT:-128m}
+    networks:
+      data: {}
+      apps: {}
+
+volumes:
+  storage: {}
+
+networks:
+  edge:
+    external: true
+    name: edge
+  apps:
+    external: true
+    name: apps
+  data:
+    external: true
+    name: data

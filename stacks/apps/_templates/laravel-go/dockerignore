@@ -1,0 +1,8 @@
+.git
+node_modules
+.env
+app.env
+app
+storage
+public/hot
+vendor

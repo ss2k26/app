@@ -264,7 +264,7 @@ cmd_node_shims() {
 cmd_build_app() {            # build the image of a Go / Rust (or any Dockerfile) app: htdocs/<app>/Dockerfile -> local/<app>:latest
   local name="${1:-}"; [ -n "$name" ] || die "usage: platform build-app <app> [docker build args, e.g. --build-arg VITE_API_URL=https://api.example.com --no-cache]"
   shift
-  local d="$ROOT/htdocs/$name"; [ -f "$d/Dockerfile" ] || die "$d/Dockerfile not found (create the app with: platform new-app <name> go|rust)"
+  local d="$ROOT/htdocs/$name"; [ -f "$d/Dockerfile" ] || die "$d/Dockerfile not found (create the app with: platform new-app <name> go|rust|laravel-go)"
   info "$name: docker build -> local/$name:latest"
   docker build --pull -t "local/$name:latest" "$@" "$d"
 }
@@ -394,12 +394,73 @@ fetch_starter() {
   fi
 }
 
+# ---- Laravel Go (BETA) ------------------------------------------------------------------------
+# Scaffold htdocs/<name>. Source, first match wins: LARAVEL_GO_STARTER_DIR (a folder with an existing app) |
+# `laravel new --go` of the host's Laravel CLI | a throw-away golang container that installs the Laravel CLI and runs it.
+fetch_laravel_go() {
+  local name="$1" dest="$ROOT/htdocs/$1" tmp key dbpw
+  if [ -d "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
+    warn "htdocs/$name is not empty: keeping your code, nothing scaffolded"
+  else
+    tmp="$(mktemp -d)"
+    if [ -n "${LARAVEL_GO_STARTER_DIR:-}" ]; then
+      [ -d "$LARAVEL_GO_STARTER_DIR" ] || { rm -rf "$tmp"; die "LARAVEL_GO_STARTER_DIR=$LARAVEL_GO_STARTER_DIR is not a folder"; }
+      info "laravel-go: copying $LARAVEL_GO_STARTER_DIR"
+      mkdir -p "$tmp/$name"
+      ( cd "$LARAVEL_GO_STARTER_DIR" && tar --exclude=.git --exclude=node_modules --exclude=.env -cf - . ) | ( cd "$tmp/$name" && tar -xf - )
+    elif command -v laravel >/dev/null && laravel --version 2>/dev/null | grep -q '^Laravel CLI'; then
+      info "laravel-go: laravel new $name --go (host CLI)"
+      ( cd "$tmp" && laravel new "$name" --go --no-interaction ) || { rm -rf "$tmp"; die "laravel new failed. Nothing was created. Try LARAVEL_GO_STARTER_DIR=/path/to/an/app"; }
+    else
+      command -v docker >/dev/null || { rm -rf "$tmp"; die "need docker (or the Laravel CLI, or LARAVEL_GO_STARTER_DIR)"; }
+      info "laravel-go: scaffolding in a golang container (installs the Laravel CLI there, needs internet; a few minutes)"
+      docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/h -e NAME="$name" -v "$tmp:/out" -w /out \
+        "golang:${LARAVEL_GO_GO_VERSION:-1.27}-bookworm" bash -c '
+          set -e; mkdir -p /tmp/h
+          curl -fsSL https://laravel.com/install.sh | sh
+          export PATH="$HOME/.laravel/bin:$PATH"
+          laravel new "$NAME" --go --no-interaction' >&2 \
+        || { rm -rf "$tmp"; die "container scaffolding failed (the golang image has no Node.js, which the Laravel CLI needs for the frontend). Nothing was created. Install the Laravel CLI on the host, or set LARAVEL_GO_STARTER_DIR=/path"; }
+    fi
+    [ -f "$tmp/$name/go.mod" ] && [ -d "$tmp/$name/bootstrap" ] || { rm -rf "$tmp"; die "no Laravel Go app was produced (go.mod / bootstrap/ missing). Nothing was created."; }
+    mkdir -p "$dest"; ( cd "$tmp/$name" && tar --exclude=.git --exclude=node_modules -cf - . ) | ( cd "$dest" && tar -xf - )
+    rm -rf "$tmp"
+  fi
+  [ -f "$dest/Dockerfile" ] || cp "$STACKS/apps/_templates/laravel-go/Dockerfile" "$dest/Dockerfile"
+  [ -f "$dest/.dockerignore" ] || cp "$STACKS/apps/_templates/laravel-go/dockerignore" "$dest/.dockerignore"
+  if [ ! -e "$dest/app.env" ]; then
+    key=""; [ -f "$dest/.env" ] && key="$(sed -n 's/^APP_KEY=//p' "$dest/.env" | head -1)"
+    if [ -z "$key" ] || [ "$key" = "base64:" ]; then key="base64:$(head -c 32 /dev/urandom | base64 | tr -d '\n')"; fi
+    dbpw="CHANGE_ME"
+    cat > "$dest/app.env" <<EOF
+# Laravel Go (BETA) settings for the platform. Real environment variables beat .env, so this file wins.
+# APP_ENV / APP_DEBUG: set in the stack .env (defaults production / false); the compose file passes them and they win over this file
+APP_KEY=$key
+APP_URL=https://$name.mysite.test
+# Default database is PostgreSQL (platform stack "postgres", host alias postgres). Create the database first:
+#   platform exec postgres db createdb -U postgres $name        (see docs/laravel-go-apps.md)
+DATABASE_URL=postgres://postgres:$dbpw@postgres:5432/$name?sslmode=disable
+# SQLite instead (after switching the driver in bootstrap/app.go):  DATABASE_URL=sqlite:storage/database.sqlite
+QUEUE_CONNECTION=database
+EOF
+    chmod 600 "$dest/app.env" 2>/dev/null || true
+    info "htdocs/$name/app.env created (APP_KEY generated; set the database password in DATABASE_URL)"
+  fi
+}
+
+cmd_app_cmd() {              # run the app binary once: platform app-cmd <app> migrate --force
+  local name="${1:-}"; [ -n "$name" ] || die "usage: platform app-cmd <app> <args of the binary>   e.g. app-cmd shop migrate --force | key:generate --show | route:list"
+  shift; [ "$#" -gt 0 ] || die "usage: platform app-cmd <app> <args>   e.g. migrate --force"
+  local d; d="$(resolve_stack "apps/$name")"; dc_for "$d"
+  "${DC[@]}" run --rm --no-deps -T app "$@"
+}
+
 cmd_new_app() {
   local name="${1:-}" type="${2:-laravel}" ver="${3:-7.2}"
-  [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "usage: platform new-app <name> [laravel|php|go|rust] [php-version]   (name: a-z 0-9 -)"
-  [ -d "$STACKS/apps/_templates/$type" ] || die "unknown type '$type' (laravel|php|go|rust)"
+  [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "usage: platform new-app <name> [laravel|php|go|rust|laravel-go] [php-version]   (name: a-z 0-9 -)"
+  [ -d "$STACKS/apps/_templates/$type" ] || die "unknown type '$type' (laravel|php|go|rust|laravel-go)"
   local d="$STACKS/apps/$name"; [ ! -e "$d" ] || die "$d already exists"
-  case "$type" in go|rust) fetch_starter "$name" "$type";; esac      # first: a failed download leaves nothing behind
+  case "$type" in go|rust) fetch_starter "$name" "$type";; laravel-go) fetch_laravel_go "$name";; esac      # first: a failed download leaves nothing behind
   mkdir -p "$d" "$ROOT/htdocs/$name"
   cp "$STACKS/apps/_templates/$type/compose.yml" "$d/compose.yml"
   # next free IP:port entrypoint (8443 is Portainer's)
@@ -408,6 +469,39 @@ cmd_new_app() {
     grep -qshE "^(APP|STIRLING|DBGATE)_IP_EP=ip-$p" "$STACKS"/apps/*/.env.*example "$STACKS"/tools/*/.env.*example 2>/dev/null || { ep="ip-$p"; break; }
   done
   [ -n "$ep" ] || { ep="ip-8450"; warn "all pre-declared IP ports (8444-8450) are used; see docs/production.md to add more"; }
+  if [ "$type" = laravel-go ]; then
+    cat > "$d/.env.dev.example" <<EOF
+APP_NAME=$name
+APP_ROOT=/app
+TZ=Asia/Jakarta
+# dev: https://$name.mysite.test
+APP_HOST_DEV=$name.mysite.test
+# APP_IMAGE=ghcr.io/yourorg/$name:1.0.0
+# APP_MEM_LIMIT=256m
+# COMPOSE_PROFILES=scheduler      # also run ./app schedule:run every minute
+# Settings and secrets (APP_KEY, DATABASE_URL) are in htdocs/$name/app.env
+EOF
+    cat > "$d/.env.prod.example" <<EOF
+APP_NAME=$name
+APP_ROOT=/app
+TZ=Asia/Jakarta
+# --- A) public domain + Let's Encrypt (delete these 3 lines to disable) ---
+APP_HOST_PROD=$name.yourdomain.com
+# APP_HOST_PROD_ALT=www.$name.yourdomain.com
+ACME_RESOLVER=le
+# --- B) server IP + custom port, private-CA cert (delete these 2 lines to disable) ---
+APP_IP_HOST=203.0.113.10
+APP_IP_EP=$ep
+# APP_IMAGE=ghcr.io/yourorg/$name:1.0.0
+# APP_MEM_LIMIT=256m
+# COMPOSE_PROFILES=scheduler
+EOF
+    info "created stacks/apps/$name  (laravel-go BETA, IP entrypoint $ep)"
+    echo "   code + settings: htdocs/$name  (edit htdocs/$name/app.env: APP_URL, DATABASE_URL password)"
+    echo "   then:  platform init && platform exec postgres db createdb -U postgres $name && platform build-app $name"
+    echo "          platform app-cmd $name migrate --force && platform up $name      (docs/laravel-go-apps.md)"
+    return 0
+  fi
   if [ "$type" = go ] || [ "$type" = rust ]; then
     local memhint="# GOMEMLIMIT=100MiB"; [ "$type" = rust ] && memhint="# (Rust: no GC limit to set; 128m is plenty, argon2 needs ~50 MB per login)"
     cat > "$d/.env.dev.example" <<EOF
@@ -527,10 +621,11 @@ cmd_sync_apps() {
   [ "$apply" -eq 1 ] || info "dry run - nothing is changed. --diff shows the changes, --apply writes them."
   for n in "${names[@]}"; do
     d="$STACKS/apps/$n"; [ -f "$d/compose.yml" ] || { warn "$n: no compose.yml, skipped"; continue; }
-    if grep -q 'SPA_MODE:' "$d/compose.yml"; then if grep -q 'GOMEMLIMIT' "$d/compose.yml"; then type=go; else type=rust; fi
+    if grep -q 'SERVER_HOST:' "$d/compose.yml"; then type=laravel-go
+    elif grep -q 'SPA_MODE:' "$d/compose.yml"; then if grep -q 'GOMEMLIMIT' "$d/compose.yml"; then type=go; else type=rust; fi
     elif grep -q 'WEB_ROOT: /var/www/html/public' "$d/compose.yml" || grep -q 'vendor:/var/www/html/vendor' "$d/compose.yml"; then type=laravel; else type=php; fi
     tpl="$STACKS/apps/_templates/$type/compose.yml"
-    extra=""; for s in $(services_of "$d/compose.yml"); do case "$s" in php|web|dbproxy|app) ;; *) extra="$extra $s";; esac; done
+    extra=""; for s in $(services_of "$d/compose.yml"); do case "$s" in php|web|dbproxy|app|queue|scheduler) ;; *) extra="$extra $s";; esac; done
     if cmp -s "$tpl" "$d/compose.yml"; then
       echo "  $n ($type): compose up to date"
     elif [ -n "$extra" ] && [ "$force" -eq 0 ]; then
@@ -599,12 +694,13 @@ platform - manage the container platform  (root: $ROOT, mode: $(mode))
   dc <stack> <args...>         raw docker compose for that stack   e.g. dc bengkel run --rm php php artisan migrate
   config <stack>               rendered compose (after env substitution)
   certs [--force]              (re)generate the Traefik certificate and reload Traefik
-  new-app <name> [laravel|php|go|rust] [php-version]
+  new-app <name> [laravel|php|go|rust|laravel-go] [php-version]
   sync-apps [app...] [--diff] [--apply] [--up] [--force]
                                bring apps in step with stacks/apps/_templates (compose + env examples); dry run by default
   node <app>|--dir PATH|--here [--node VER] [--pull] [-p H:C] [-- cmd...]
                                build with the central node builder stack (default: install + build); e.g. node shop
   node-shims [dir]             node / npm / npx / pnpm / yarn on the host that run in the node builder (no Node.js install)
+  app-cmd <app> <args...>      run the app binary once (Laravel Go): app-cmd shop migrate --force
   build-app <app> [docker build args]
                                build htdocs/<app>/Dockerfile into local/<app>:latest (Go apps)
   update [stack...] [--build] [--databases] [--keep-images]
@@ -630,6 +726,7 @@ main() {
     list) cmd_list;;                status) cmd_status;;
     mem) cmd_mem "$@";;
     build-app) cmd_build_app "$@";;
+    app-cmd) cmd_app_cmd "$@";;
     node) cmd_node "$@";;          node-shims) cmd_node_shims "$@";;
     update) cmd_update "$@";;       versions) cmd_versions;;
     portainer-import) cmd_portainer_import "$@";;
