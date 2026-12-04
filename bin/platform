@@ -401,6 +401,7 @@ fetch_starter() {
 prepare_laravel_go() {
   local name="$1" dest="$ROOT/htdocs/$1" key dbpw
   [ -f "$dest/go.mod" ] && [ -d "$dest/bootstrap" ] || { warn "htdocs/$name has no Laravel Go app yet (go.mod / bootstrap/ missing)"; echo "   create it:  cd $ROOT/htdocs && laravel new $name --go      then:  platform app-setup $name"; return 1; }
+  mkdir -p "$ROOT/data/sqlite/$name" && chmod 777 "$ROOT/data/sqlite/$name" 2>/dev/null || true   # bind-mounted at storage/sqlite; the app runs as uid 10001
   [ -f "$dest/Dockerfile" ] || cp "$STACKS/apps/_templates/laravel-go/Dockerfile" "$dest/Dockerfile"
   [ -f "$dest/.dockerignore" ] || cp "$STACKS/apps/_templates/laravel-go/dockerignore" "$dest/.dockerignore"
   if [ ! -e "$dest/app.env" ]; then
@@ -415,7 +416,8 @@ APP_URL=https://$name.mysite.test
 # Default database is PostgreSQL (platform stack "postgres", host alias postgres). Create the database first:
 #   platform exec postgres db createdb -U postgres $name        (see docs/laravel-go-apps.md)
 DATABASE_URL=postgres://postgres:$dbpw@postgres:5432/$name?sslmode=disable
-# SQLite instead (after switching the driver in bootstrap/app.go):  DATABASE_URL=sqlite:storage/database.sqlite
+# SQLite instead (after switching the driver in bootstrap/app.go): the file is kept on the host in data/sqlite/$name/
+# DATABASE_URL=sqlite:storage/sqlite/database.sqlite
 QUEUE_CONNECTION=database
 EOF
     chmod 600 "$dest/app.env" 2>/dev/null || true

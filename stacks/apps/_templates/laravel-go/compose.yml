@@ -6,7 +6,8 @@
 # Routing (same three modes as the other apps; unused ones stay on "disabled.invalid"):
 #   dev: APP_HOST_DEV | domain: APP_HOST_PROD (+ACME_RESOLVER=le) | ip: APP_IP_HOST + APP_IP_EP
 # Settings: htdocs/<app>/app.env (APP_KEY, DATABASE_URL ...). Host variables override .env in Laravel Go, so this file is the source of truth.
-# Files that must be writable (uploads, logs, SQLite) live in the named volume <app>_storage mounted at /srv/storage.
+# Files that must be writable (uploads, logs) live in the named volume <app>_storage mounted at /srv/storage;
+# SQLite is a host folder, data/sqlite/<app>, mounted at /srv/storage/sqlite.
 # One-off commands (migrations ...):  platform app-cmd <app> migrate --force
 name: ${APP_NAME:?APP_NAME is required}
 
@@ -32,6 +33,8 @@ x-common: &common
     SERVER_MAX_CONNECTIONS: ${SERVER_MAX_CONNECTIONS:-2048}
   volumes:
     - storage:/srv/storage
+    # SQLite lives on the host: data/sqlite/<app>/ (DATABASE_URL=sqlite:storage/sqlite/database.sqlite). Created by new-app / app-setup.
+    - ${APP_ROOT:-/app}/data/sqlite/${APP_NAME}:/srv/storage/sqlite
 
 services:
   app:
