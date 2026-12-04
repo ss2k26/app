@@ -36,7 +36,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /srv
 COPY --from=build /out/app /srv/app
 COPY --from=assets /src/public /srv/public
-# storage/ is a named volume at runtime (initialised from this folder, so it stays writable for uid 10001)
+# storage/ is a named volume at runtime and starts EMPTY: the entrypoint creates the usual sub-folders on every start
+# (SQLite does not create parent folders, e.g. DATABASE_URL=sqlite:storage/app/database.sqlite needs storage/app).
+# Add your own folders to the mkdir line.
+COPY --chmod=755 <<'EOF' /srv/entrypoint.sh
+#!/bin/sh
+mkdir -p /srv/storage/app /srv/storage/logs /srv/storage/framework
+exec /srv/app "$@"
+EOF
 USER app
 EXPOSE 8000
-ENTRYPOINT ["/srv/app"]
+ENTRYPOINT ["/srv/entrypoint.sh"]

@@ -79,7 +79,7 @@ services:
   scheduler:
     <<: *common
     profiles: ["scheduler"]
-    entrypoint: ["sh", "-c", "while true; do /srv/app schedule:run; sleep 60; done"]
+    entrypoint: ["sh", "-c", "mkdir -p /srv/storage/app /srv/storage/logs /srv/storage/framework; while true; do /srv/app schedule:run; sleep 60; done"]
     command: []
     mem_limit: ${SCHEDULER_MEM_LIMIT:-128m}
     networks:
