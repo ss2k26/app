@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # Laravel Go (BETA) - written by `platform new-app <name> laravel-go`, yours to edit.
 #   stage 1: node  - npm ci && npm run build   -> public/build   (Vite). Skip it by building on the host with `platform node <app>`
 #                    and deleting this stage + the COPY --from=assets line (keep public/build in the build context).
@@ -21,9 +22,11 @@ FROM golang:${GO_VERSION}-bookworm AS build
 ARG CGO
 WORKDIR /src
 COPY go.mod go.sum* ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
-RUN CGO_ENABLED=${CGO} go build -trimpath -ldflags="-s -w" -o /out/app .
+# cache mounts keep the module + compiler caches between builds (only changed packages are recompiled, like on a dev machine)
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=${CGO} go build -trimpath -ldflags="-s -w" -o /out/app .
 
 FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl tzdata \

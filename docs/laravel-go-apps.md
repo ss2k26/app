@@ -48,6 +48,9 @@ A different production key: `bin/platform app-cmd shop key:generate --show`.
 ## Deploying an update
 `platform build-app shop && platform app-cmd shop migrate --force && platform up shop`. Queue workers restart with the container. With `APP_IMAGE=ghcr.io/org/shop:1.2.0` skip `build-app` and run `platform update shop`.
 
+## Build time
+The Dockerfile uses BuildKit cache mounts for the Go module and compiler caches, so after the first build only changed packages are recompiled (the first build compiles everything and can take minutes; a cold build with no cache took 714 s on WSL). Docker Desktop / WSL2: give it enough CPU and memory (`%UserProfile%\.wslconfig`), and keep the project in the Linux filesystem (`~/...`), not `/mnt/c`. An app created earlier keeps its old `htdocs/<app>/Dockerfile`: copy the two `RUN --mount=type=cache` lines from `stacks/apps/_templates/laravel-go/Dockerfile`.
+
 ## Node.js
 The Dockerfile builds the frontend in its own node stage. To use the central [node builder](node-builder.md) instead, run `platform node shop`, delete the `assets` stage and the `COPY --from=assets` line, and keep `public/build` in the build context.
 
