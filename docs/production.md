@@ -17,7 +17,7 @@ Edit the generated `.env` files (they are git-ignored; only `*.example` are comm
 bin/platform build php72
 bin/platform up traefik portainer mysql56 bengkel
 ```
-Open ports 80, 443 (domains) and 8443-8450 (IP mode) in the VPS firewall. Keep 3306/3307/3308/3310/5432 closed unless you chose the firewall allow-list option in [databases.md](databases.md).
+Open ports 80, 443 (domains) and 8443-8642 (IP mode) in the VPS firewall. Keep 3306/3307/3308/3310/5432 closed unless you chose the firewall allow-list option in [databases.md](databases.md).
 
 ## The three app modes (`stacks/apps/<app>/.env`)
 
@@ -41,11 +41,11 @@ The certificate is the Traefik default (`certs/default.pem`, made for `CERT_NAME
 **Both:** set all of the above. The same container answers on `https://bengkel.example.com` and `https://203.0.113.10:8444`.
 Remove a mode by deleting its lines; its router then sits on `disabled.invalid` and does nothing.
 
-Pre-declared IP ports: `ip-8443` (Portainer by convention) ... `ip-8450`. `platform new-app` picks the next free one.
+Pre-declared IP ports: `ip-8443` (Portainer by convention) ... `ip-8642` (200 ports). `platform new-app` picks the next free one.
 
-### Need more than 8 IP ports?
-In `stacks/core/traefik/compose.yml` add two flags (`--entrypoints.ip-8451.address=:8451`, `--entrypoints.ip-8451.http.tls=true`) and widen the range in
-`ports:` (`8443-8451:8443-8451`), then `bin/platform up traefik`.
+### Need more than 200 IP ports?
+In `stacks/core/traefik/compose.yml` add two flags (`--entrypoints.ip-8643.address=:8643`, `--entrypoints.ip-8643.http.tls=true`) and widen the range in
+`ports:` (`8443-8643:8443-8643`), then `bin/platform up traefik`.
 
 ### Changing the server IP / names
 Edit `CERT_NAMES`, run `bin/platform certs` (regenerates and restarts Traefik). The CA stays the same, so clients that trust it keep working.

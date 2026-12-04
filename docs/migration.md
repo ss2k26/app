@@ -35,6 +35,6 @@
 ## Things that behave differently
 * `docker compose exec bengkel-app ...` becomes `bin/platform exec bengkel php ...` (services are `php` / `web`; containers are named by Compose).
 * `down -v` on an app also removes its `vendor` volume (as before); run `composer install` again.
-* The IP-mode entrypoints are no longer one per app in Traefik's file; they come from the `ip-8443..8450` pool.
+* The IP-mode entrypoints are no longer one per app in Traefik's file; they come from the `ip-8443..8642` pool.
 * mysql56 is bound to `127.0.0.1` only by default (unchanged); remote access options are in [databases.md](databases.md).
 * Compose-level `container_name` is gone for app containers; use `platform ps/logs/exec`.

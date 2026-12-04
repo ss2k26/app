@@ -445,10 +445,10 @@ cmd_new_app() {
   cp "$STACKS/apps/_templates/$type/compose.yml" "$d/compose.yml"
   # next free IP:port entrypoint (8443 is Portainer's)
   local p ep=""
-  for p in 8444 8445 8446 8447 8448 8449 8450; do
+  for p in $(seq 8444 8642); do
     grep -qshE "^(APP|STIRLING|DBGATE)_IP_EP=ip-$p" "$STACKS"/apps/*/.env.*example "$STACKS"/tools/*/.env.*example 2>/dev/null || { ep="ip-$p"; break; }
   done
-  [ -n "$ep" ] || { ep="ip-8450"; warn "all pre-declared IP ports (8444-8450) are used; see docs/production.md to add more"; }
+  [ -n "$ep" ] || { ep="ip-8642"; warn "all pre-declared IP ports (8444-8642) are used; see docs/production.md to add more"; }
   if [ "$type" = laravel-go ]; then
     cat > "$d/.env.dev.example" <<EOF
 APP_NAME=$name

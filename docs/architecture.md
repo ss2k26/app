@@ -6,7 +6,7 @@ flowchart LR
   subgraph host[Docker host - WSL or VPS]
     direction LR
     subgraph edge[network: edge]
-      T[Traefik :80 :443 :8443-8450]
+      T[Traefik :80 :443 :8443-8642]
       P[Portainer]
       W1[bengkel-web nginx]
       W2[panglima-web nginx]
@@ -55,7 +55,7 @@ A mode that is not configured keeps its rule on `disabled.invalid`, which never 
 |---|---|
 | 3 compose files per app/stack (dev, prod, ip), copies drift | 1 file + env |
 | one flat `shared-db-network` for everything | `edge` + `data` + `apps` |
-| a new IP port = edit Traefik compose in two places | pool `ip-8443 ... ip-8450` pre-declared; an app just picks one |
+| a new IP port = edit Traefik compose in two places | pool `ip-8443 ... ip-8642` pre-declared; an app just picks one |
 | prod labels such as ``Host(`://yourfirm.com`)`` (invalid) | host comes from `APP_HOST_PROD` |
 | IP stack default cert used `keyFile: server-ip.pem` (the cert, not the key) | one `default.pem` / `default-key.pem` pair |
 | mkcert ran on every start | runs only when missing, names changed, or older than ~700 days |
