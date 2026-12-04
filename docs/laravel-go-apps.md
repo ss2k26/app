@@ -5,7 +5,8 @@
 and Laravel Go itself is beta, so expect to adjust. Check [laravel.com/go/docs/deployment](https://laravel.com/go/docs/deployment) when something differs.
 
 ```bash
-bin/platform new-app shop laravel-go          # scaffolds htdocs/shop, creates app.env (APP_KEY generated) and stacks/apps/shop
+cd htdocs && laravel new shop --go && cd ..   # the code: Laravel CLI, by hand
+bin/platform new-app shop laravel-go          # stacks/apps/shop + Dockerfile and app.env in htdocs/shop
 bin/platform init
 bin/platform exec postgres db createdb -U postgres shop     # first time (the default database is PostgreSQL)
 bin/platform build-app shop                   # htdocs/shop/Dockerfile: node (npm run build) -> golang (go build -o app .) -> debian-slim
@@ -14,13 +15,14 @@ bin/platform up shop
 ```
 
 ## Where the code comes from
-`new-app` picks the first that works:
-1. `LARAVEL_GO_STARTER_DIR=/path` - copy an existing Laravel Go app (without `.env`, `.git`, `node_modules`).
-2. The Laravel CLI on the host (`laravel --version` must start with `Laravel CLI`): runs `laravel new <name> --go --no-interaction`.
-3. A throw-away `golang:1.27` container that installs the CLI and runs `laravel new`. This is the least certain path: that image has no Node.js, which the CLI uses for the frontend. If it fails nothing is created; use 1 or 2.
-
-Go 1.27 or newer is required by Laravel Go; override the image with `LARAVEL_GO_GO_VERSION`. Existing code in `htdocs/<name>` is never overwritten.
-`Dockerfile` and `.dockerignore` are added only if missing, and are yours to edit.
+The platform does not download or generate the app. Create it with the Laravel CLI (v0.5 has no non-interactive flag, so answer its prompts):
+```bash
+cd htdocs && laravel new shop --go && cd ..
+bin/platform new-app shop laravel-go      # the stack; if htdocs/shop already has the app it also runs app-setup
+bin/platform app-setup shop               # only needed when the code was created after new-app
+```
+`app-setup` adds `Dockerfile`, `.dockerignore` and `app.env` (reusing the `APP_KEY` from the app's `.env`) and never overwrites existing files.
+Laravel Go needs Go 1.27+ (the Dockerfile uses `golang:1.27`; change `GO_VERSION` there if needed). Edit the Dockerfile freely.
 
 ## Containers (same image)
 | service | command | notes |

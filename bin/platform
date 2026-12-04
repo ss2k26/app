@@ -395,37 +395,12 @@ fetch_starter() {
 }
 
 # ---- Laravel Go (BETA) ------------------------------------------------------------------------
-# Scaffold htdocs/<name>. Source, first match wins: LARAVEL_GO_STARTER_DIR (a folder with an existing app) |
-# `laravel new --go` of the host's Laravel CLI | a throw-away golang container that installs the Laravel CLI and runs it.
-fetch_laravel_go() {
-  local name="$1" dest="$ROOT/htdocs/$1" tmp key dbpw
-  if [ -d "$dest" ] && [ -n "$(ls -A "$dest" 2>/dev/null)" ]; then
-    warn "htdocs/$name is not empty: keeping your code, nothing scaffolded"
-  else
-    tmp="$(mktemp -d)"
-    if [ -n "${LARAVEL_GO_STARTER_DIR:-}" ]; then
-      [ -d "$LARAVEL_GO_STARTER_DIR" ] || { rm -rf "$tmp"; die "LARAVEL_GO_STARTER_DIR=$LARAVEL_GO_STARTER_DIR is not a folder"; }
-      info "laravel-go: copying $LARAVEL_GO_STARTER_DIR"
-      mkdir -p "$tmp/$name"
-      ( cd "$LARAVEL_GO_STARTER_DIR" && tar --exclude=.git --exclude=node_modules --exclude=.env -cf - . ) | ( cd "$tmp/$name" && tar -xf - )
-    elif command -v laravel >/dev/null && laravel --version 2>/dev/null | grep -q '^Laravel CLI'; then
-      info "laravel-go: laravel new $name --go (host CLI)"
-      ( cd "$tmp" && laravel new "$name" --go --no-interaction ) || { rm -rf "$tmp"; die "laravel new failed. Nothing was created. Try LARAVEL_GO_STARTER_DIR=/path/to/an/app"; }
-    else
-      command -v docker >/dev/null || { rm -rf "$tmp"; die "need docker (or the Laravel CLI, or LARAVEL_GO_STARTER_DIR)"; }
-      info "laravel-go: scaffolding in a golang container (installs the Laravel CLI there, needs internet; a few minutes)"
-      docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/h -e NAME="$name" -v "$tmp:/out" -w /out \
-        "golang:${LARAVEL_GO_GO_VERSION:-1.27}-bookworm" bash -c '
-          set -e; mkdir -p /tmp/h
-          curl -fsSL https://laravel.com/install.sh | sh
-          export PATH="$HOME/.laravel/bin:$PATH"
-          laravel new "$NAME" --go --no-interaction' >&2 \
-        || { rm -rf "$tmp"; die "container scaffolding failed (the golang image has no Node.js, which the Laravel CLI needs for the frontend). Nothing was created. Install the Laravel CLI on the host, or set LARAVEL_GO_STARTER_DIR=/path"; }
-    fi
-    [ -f "$tmp/$name/go.mod" ] && [ -d "$tmp/$name/bootstrap" ] || { rm -rf "$tmp"; die "no Laravel Go app was produced (go.mod / bootstrap/ missing). Nothing was created."; }
-    mkdir -p "$dest"; ( cd "$tmp/$name" && tar --exclude=.git --exclude=node_modules -cf - . ) | ( cd "$dest" && tar -xf - )
-    rm -rf "$tmp"
-  fi
+# The code is NOT downloaded: create it yourself with the Laravel CLI, in htdocs:   cd htdocs && laravel new <name> --go
+# `new-app <name> laravel-go` creates the stack; `app-setup <name>` (also run by new-app when the code is already there)
+# adds Dockerfile, .dockerignore and app.env (APP_KEY, DATABASE_URL) to htdocs/<name>.
+prepare_laravel_go() {
+  local name="$1" dest="$ROOT/htdocs/$1" key dbpw
+  [ -f "$dest/go.mod" ] && [ -d "$dest/bootstrap" ] || { warn "htdocs/$name has no Laravel Go app yet (go.mod / bootstrap/ missing)"; echo "   create it:  cd $ROOT/htdocs && laravel new $name --go      then:  platform app-setup $name"; return 1; }
   [ -f "$dest/Dockerfile" ] || cp "$STACKS/apps/_templates/laravel-go/Dockerfile" "$dest/Dockerfile"
   [ -f "$dest/.dockerignore" ] || cp "$STACKS/apps/_templates/laravel-go/dockerignore" "$dest/.dockerignore"
   if [ ! -e "$dest/app.env" ]; then
@@ -448,6 +423,11 @@ EOF
   fi
 }
 
+cmd_app_setup() {            # Laravel Go: add Dockerfile / .dockerignore / app.env to htdocs/<app> after `laravel new <app> --go`
+  local name="${1:-}"; [ -n "$name" ] || die "usage: platform app-setup <app>   (after: cd htdocs && laravel new <app> --go)"
+  prepare_laravel_go "$name" || exit 1
+}
+
 cmd_app_cmd() {              # run the app binary once: platform app-cmd <app> migrate --force
   local name="${1:-}"; [ -n "$name" ] || die "usage: platform app-cmd <app> <args of the binary>   e.g. app-cmd shop migrate --force | key:generate --show | route:list"
   shift; [ "$#" -gt 0 ] || die "usage: platform app-cmd <app> <args>   e.g. migrate --force"
@@ -460,7 +440,7 @@ cmd_new_app() {
   [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "usage: platform new-app <name> [laravel|php|go|rust|laravel-go] [php-version]   (name: a-z 0-9 -)"
   [ -d "$STACKS/apps/_templates/$type" ] || die "unknown type '$type' (laravel|php|go|rust|laravel-go)"
   local d="$STACKS/apps/$name"; [ ! -e "$d" ] || die "$d already exists"
-  case "$type" in go|rust) fetch_starter "$name" "$type";; laravel-go) fetch_laravel_go "$name";; esac      # first: a failed download leaves nothing behind
+  case "$type" in go|rust) fetch_starter "$name" "$type";; laravel-go) :;; esac      # first: a failed download leaves nothing behind
   mkdir -p "$d" "$ROOT/htdocs/$name"
   cp "$STACKS/apps/_templates/$type/compose.yml" "$d/compose.yml"
   # next free IP:port entrypoint (8443 is Portainer's)
@@ -497,7 +477,8 @@ APP_IP_EP=$ep
 # COMPOSE_PROFILES=scheduler
 EOF
     info "created stacks/apps/$name  (laravel-go BETA, IP entrypoint $ep)"
-    echo "   code + settings: htdocs/$name  (edit htdocs/$name/app.env: APP_URL, DATABASE_URL password)"
+    if [ -f "$ROOT/htdocs/$name/go.mod" ]; then prepare_laravel_go "$name"; echo "   edit htdocs/$name/app.env: APP_URL, DATABASE_URL password"
+    else echo "   no code yet: cd $ROOT/htdocs && laravel new $name --go     then:  platform app-setup $name"; fi
     echo "   then:  platform init && platform exec postgres db createdb -U postgres $name && platform build-app $name"
     echo "          platform app-cmd $name migrate --force && platform up $name      (docs/laravel-go-apps.md)"
     return 0
@@ -700,6 +681,7 @@ platform - manage the container platform  (root: $ROOT, mode: $(mode))
   node <app>|--dir PATH|--here [--node VER] [--pull] [-p H:C] [-- cmd...]
                                build with the central node builder stack (default: install + build); e.g. node shop
   node-shims [dir]             node / npm / npx / pnpm / yarn on the host that run in the node builder (no Node.js install)
+  app-setup <app>              Laravel Go: add Dockerfile + app.env to htdocs/<app> (after laravel new <app> --go)
   app-cmd <app> <args...>      run the app binary once (Laravel Go): app-cmd shop migrate --force
   build-app <app> [docker build args]
                                build htdocs/<app>/Dockerfile into local/<app>:latest (Go apps)
@@ -726,6 +708,7 @@ main() {
     list) cmd_list;;                status) cmd_status;;
     mem) cmd_mem "$@";;
     build-app) cmd_build_app "$@";;
+    app-setup) cmd_app_setup "$@";;
     app-cmd) cmd_app_cmd "$@";;
     node) cmd_node "$@";;          node-shims) cmd_node_shims "$@";;
     update) cmd_update "$@";;       versions) cmd_versions;;
