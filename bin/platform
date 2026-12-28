@@ -179,6 +179,7 @@ cmd_versions() {             # software version inside each running container
       mariadb*) cmd='(mariadbd --version || mysqld --version) 2>&1';;
       postgres*) cmd='postgres --version 2>&1';;
       portainer*) cmd='echo "see image tag"';;
+      centrifugo/*) cmd='centrifugo version';;
       *) continue;;
     esac
     v="$(docker exec "$c" sh -c "$cmd" 2>/dev/null | head -1 | sed 's/^nginx version: //')"
@@ -455,7 +456,7 @@ cmd_new_app() {
   # next free IP:port entrypoint (8443 is Portainer's)
   local p ep=""
   for p in $(seq 8444 8642); do
-    grep -qshE "^(APP|STIRLING|DBGATE)_IP_EP=ip-$p" "$STACKS"/apps/*/.env.*example "$STACKS"/tools/*/.env.*example 2>/dev/null || { ep="ip-$p"; break; }
+    grep -qshE "^(APP|STIRLING|DBGATE|CENTRIFUGO)_IP_EP=ip-$p" "$STACKS"/apps/*/.env.*example "$STACKS"/tools/*/.env.*example 2>/dev/null || { ep="ip-$p"; break; }
   done
   [ -n "$ep" ] || { ep="ip-8642"; warn "all pre-declared IP ports (8444-8642) are used; see docs/production.md to add more"; }
   if [ "$type" = laravel-go ]; then

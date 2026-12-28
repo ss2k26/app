@@ -10,7 +10,7 @@ bin/platform init                  # creates stacks/tools/*/.env from .env.dev.e
 bin/platform up stirling-pdf dbgate
 ```
 Dev: `https://stirling.mysite.test`, `https://dbgate.mysite.test` (wildcard DNS already covers them). Production: set
-`*_HOST_PROD` + `ACME_RESOLVER=le`, or `*_IP_HOST` + `*_IP_EP` (ports `ip-8444` / `ip-8445` are reserved for these two).
+`*_HOST_PROD` + `ACME_RESOLVER=le`, or `*_IP_HOST` + `*_IP_EP` (ports `ip-8444` Stirling, `ip-8445` DbGate, `ip-8446` Centrifugo).
 To add another tool, copy one of the folders: `compose.yml` (name, image, three Traefik routers, networks) + `.env.dev.example` / `.env.prod.example`.
 
 ## Stirling-PDF
@@ -30,6 +30,29 @@ Web client for MySQL, MariaDB, PostgreSQL, SQLite, MongoDB, Redis and more.
 * Saved connections and history are in the volume `dbgate_data` (`/root/.dbgate`).
 * Databases on the VPS from a Windows PC: see [remote-db](remote-db.md); DbGate only sees what is on the `data` network.
 * Memory cap 384m (`DBGATE_MEM_LIMIT`).
+
+## Centrifugo
+Realtime server: browsers keep a WebSocket (or SSE / HTTP-stream) open, your backend publishes through an HTTP API. Docs: <https://centrifugal.dev>.
+
+```bash
+bin/platform init                  # creates stacks/tools/centrifugo/.env
+# production: fill the four secrets (openssl rand -hex 32) and CENTRIFUGO_ALLOWED_ORIGINS
+bin/platform up traefik centrifugo
+```
+
+| Who | Address |
+|---|---|
+| Browser | `wss://centrifugo.mysite.test/connection/websocket` (production: your `CENTRIFUGO_HOST_PROD`) |
+| Backend, API | `http://centrifugo.app:9000/api` with header `X-API-Key: <CENTRIFUGO_API_KEY>` |
+| Admin UI | `http://localhost:9000` (VPS: `ssh -L 9000:127.0.0.1:9000 user@vps`), password `CENTRIFUGO_ADMIN_PASSWORD` |
+
+* **The API is not public.** Traefik routes port 8000 only. Go / Rust apps reach the API out of the box (network `apps`); PHP apps need `PHP_APPS_NETWORK=apps` in their `.env`. A backend on another server cannot reach it without an SSH tunnel or an extra route.
+* **Origins:** a browser app on another host is refused unless its origin is in `CENTRIFUGO_ALLOWED_ORIGINS`. An app with a Content-Security-Policy also needs the `wss://` host in `connect-src`.
+* **Connecting:** the backend signs a JWT (HS256, `CENTRIFUGO_TOKEN_SECRET`) with `sub` = user id and a short `exp`; the client passes it to [centrifuge-js](https://github.com/centrifugal/centrifuge-js).
+* **Channels:** by default a client may not subscribe on its own. Put server-side channels in the token (`"channels": ["user-42"]`), use subscription tokens, or allow it per namespace in `CENTRIFUGO_NAMESPACES`.
+* Publish: `curl -H "X-API-Key: $KEY" -d '{"channel":"user-42","data":{"hi":1}}' http://localhost:9000/api/publish`
+* **One node, memory engine:** history and presence are lost on restart and there is no volume. Several nodes need Redis (`engine.type=redis`), which this stack does not include.
+* Memory cap 256m (`CENTRIFUGO_MEM_LIMIT`).
 
 ## Security notes
 * Both tools are web admin surfaces: put them on a domain with TLS and a strong password, or keep them on the dev host / behind an SSH tunnel. Do not leave Stirling's `admin / stirling` default.

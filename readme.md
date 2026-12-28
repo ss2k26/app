@@ -28,6 +28,7 @@ One layout for a Windows/WSL dev PC and a VPS. Same compose files everywhere; on
 │   ├── tools/                     ready-made Docker apps (not your code)
 │   │   ├── stirling-pdf/          PDF toolkit                     (edge, apps)
 │   │   ├── dbgate/                web SQL / NoSQL client          (edge, data)
+│   │   ├── centrifugo/            realtime server (WebSocket/SSE) (edge, apps)
 │   │   └── nodebuilder/           central Node.js builder, runs on demand (platform node)
 │   └── apps/
 │       ├── _shared/nginx.conf.template   one nginx config for all apps
