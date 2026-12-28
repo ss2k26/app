@@ -145,4 +145,4 @@ bin/platform down bengkel -- --volumes     # args after -- go straight to docker
 `bin/platform dc <stack> ...` is `docker compose` with the right `-f`/`--env-file`; `platform config <stack>` prints the result.
 
 ## Docs
-[architecture](docs/architecture.md) · [databases](docs/databases.md) · [remote-db](docs/remote-db.md) · [windows-dev](docs/windows-dev.md) · [production](docs/production.md) · [portainer](docs/portainer.md) · [tools](docs/tools.md) · [node builder](docs/node-builder.md) · [migration from the old layout](docs/migration.md) · [fast-copy](docs/fast-copy.md) · [faster-on-windows](docs/faster-on-windows.md)
+[architecture](docs/architecture.md) · [databases](docs/databases.md) · [remote-db](docs/remote-db.md) · [windows-dev](docs/windows-dev.md) · [production](docs/production.md) · [portainer](docs/portainer.md) · [tools](docs/tools.md) · [centrifugo](docs/centrifugo.md) · [node builder](docs/node-builder.md) · [migration from the old layout](docs/migration.md) · [fast-copy](docs/fast-copy.md) · [faster-on-windows](docs/faster-on-windows.md)

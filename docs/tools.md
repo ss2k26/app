@@ -54,6 +54,8 @@ bin/platform up traefik centrifugo
 * **One node, memory engine:** history and presence are lost on restart and there is no volume. Several nodes need Redis (`engine.type=redis`), which this stack does not include.
 * Memory cap 256m (`CENTRIFUGO_MEM_LIMIT`).
 
+Several apps sharing it (namespaces, Laravel and Go code): [centrifugo.md](centrifugo.md).
+
 ## Security notes
 * Both tools are web admin surfaces: put them on a domain with TLS and a strong password, or keep them on the dev host / behind an SSH tunnel. Do not leave Stirling's `admin / stirling` default.
 * DbGate runs as root inside its container (image default); `no-new-privileges` is set and the container has no Docker socket and no host mounts.
