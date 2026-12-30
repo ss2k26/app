@@ -32,7 +32,7 @@ One layout for a Windows/WSL dev PC and a VPS. Same compose files everywhere; on
 │   │   └── nodebuilder/           central Node.js builder, runs on demand (platform node)
 │   └── apps/
 │       ├── _shared/nginx.conf.template   one nginx config for all apps
-│       ├── _templates/{laravel,php,go,rust,laravel-go}/  source for `platform new-app` (go, rust = compose only, code from the starter kit repo; laravel-go also has a Dockerfile)
+│       ├── _templates/{laravel,php,go,rust,laravel-go,static}/  source for `platform new-app` (go, rust = compose only, code from the starter kit repo; laravel-go also has a Dockerfile)
 │       ├── bengkel/  panglima-kediri/    compose.yml + .env.{dev,prod}.example
 ├── windows/                       cert trust, wildcard DNS, hosts fallback (.bat = double-click)
 ├── certs/  data/  htdocs/         generated certs, database/portainer data, source code (git-ignored)
@@ -76,6 +76,7 @@ bin/platform new-app shop laravel 8.3     # or: new-app legacy php 5.6
 bin/platform new-app myapp go             # Go backend + Svelte SPA, downloaded from go-svelte-starter-kit: docs/go-apps.md
 bin/platform new-app myapp rust           # Rust (Axum) backend + Svelte SPA, from rust-svelte-starter-kit: docs/rust-apps.md
 bin/platform new-app myapp laravel-go     # Laravel Go (BETA, Go binary + Inertia): docs/laravel-go-apps.md
+bin/platform new-app mysite static        # static site like Cloudflare Pages (alias: pages): docs/static-sites.md
 bin/platform init && bin/platform up shop
 ```
 It creates `stacks/apps/shop/` (+ next free IP port) and `htdocs/shop/`. In the app, use `DB_HOST=mysql56` (or `mysql84`, `mysql97`, `mariadb`, `postgres`), port 3306 (5432 for postgres). Go apps (API + Svelte SPA, SPA embedded / on disk / on a CDN): [docs/go-apps.md](docs/go-apps.md).
@@ -145,4 +146,4 @@ bin/platform down bengkel -- --volumes     # args after -- go straight to docker
 `bin/platform dc <stack> ...` is `docker compose` with the right `-f`/`--env-file`; `platform config <stack>` prints the result.
 
 ## Docs
-[architecture](docs/architecture.md) · [databases](docs/databases.md) · [remote-db](docs/remote-db.md) · [windows-dev](docs/windows-dev.md) · [production](docs/production.md) · [portainer](docs/portainer.md) · [tools](docs/tools.md) · [centrifugo](docs/centrifugo.md) · [node builder](docs/node-builder.md) · [migration from the old layout](docs/migration.md) · [fast-copy](docs/fast-copy.md) · [faster-on-windows](docs/faster-on-windows.md)
+[architecture](docs/architecture.md) · [databases](docs/databases.md) · [remote-db](docs/remote-db.md) · [windows-dev](docs/windows-dev.md) · [production](docs/production.md) · [static sites](docs/static-sites.md) · [portainer](docs/portainer.md) · [tools](docs/tools.md) · [centrifugo](docs/centrifugo.md) · [node builder](docs/node-builder.md) · [migration from the old layout](docs/migration.md) · [fast-copy](docs/fast-copy.md) · [faster-on-windows](docs/faster-on-windows.md)
