@@ -37,6 +37,16 @@ block in `C:\Windows\System32\drivers\etc\hosts`. Re-run after `new-app`. (A hos
 `https://portainer.mysite.test` (set `PORTAINER_HOST_DEV` in `stacks/core/portainer/.env`), `https://bengkel.mysite.test`.
 Traefik dashboard: `http://localhost:8080`.
 
+## Open from a phone or another PC (same Wi-Fi / LAN)
+1. Double-click **`windows\9-lan-access-start.bat`** (UAC prompt). It finds the PC's LAN IP, forwards ports 80/443 to
+   localhost (not needed with Docker Desktop) and opens the firewall for the local subnet only.
+2. On the other device, resolve the names to that IP with its DNS app or hosts file (e.g. `bengkel.mysite.test -> 192.168.1.13`).
+3. Trust `certs/rootCA.crt` there (Android: Settings -> Security -> install a certificate -> **CA certificate**).
+
+Run the script again when the PC's IP changes (better: reserve the IP in the router). Close: `9b-lan-access-stop.bat`.
+Still a timeout: same Wi-Fi (not a guest network), router "AP / client isolation" off, third-party antivirus firewall.
+Anyone on your Wi-Fi can open these dev sites while it is on, so keep it off on public networks.
+
 ## MySQL installed on this PC (or on a VPS) from the Docker apps
 MySQL on Windows: `windows\6-wsl-mysql-bridge-start.bat` then `bin/platform up remote` (apps use `DB_HOST=windows-mysql`, root works). VPS databases: `windows\4-remote-db-start.bat` or the same stack. See [remote-db.md](remote-db.md).
 
@@ -50,4 +60,5 @@ MySQL on Windows: `windows\6-wsl-mysql-bridge-start.bat` then `bin/platform up r
 | `NET::ERR_CERT_AUTHORITY_INVALID` after regenerating certs | You deleted `certs/mkcert`, creating a new CA. Run `1-install-cert.bat` again |
 | 404 from Traefik | `bin/platform logs traefik`; is the app up and `APP_HOST_DEV` correct? `bin/platform config <app> \| grep rule` |
 | `.test` name does not resolve | DNS option: `nslookup x.mysite.test 127.0.0.1`; hosts option: re-run `3-update-hosts.bat` |
+| Phone: connection timeout although DNS is right | `windows\9-lan-access-start.bat` |
 | Port 80/443 already used | Stop IIS/World Wide Web Publishing, or Skype/other; `netstat -ano \| findstr :443` |

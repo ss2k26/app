@@ -53,6 +53,8 @@ bin/platform up bengkel          # an app (code in htdocs/bengkel)
 bin/platform exec bengkel php composer install
 ```
 
+Phone on the same Wi-Fi: `windows\9-lan-access-start.bat` ([docs/windows-dev.md](docs/windows-dev.md)).
+
 Then on Windows (double-click): `windows\1-install-cert.bat` (once), and either `2-setup-dns.bat`
 (wildcard, once) or `3-update-hosts.bat` (re-run when you add an app). Open `https://bengkel.mysite.test`.
 Details and troubleshooting: [docs/windows-dev.md](docs/windows-dev.md).
