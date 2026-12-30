@@ -11,6 +11,8 @@ export APP_ROOT="$ROOT"
 STACKS="$ROOT/stacks"
 GLOBAL_ENV="$ROOT/.env"
 NETWORKS=(edge data apps)
+# static sites (new-app <name> static): deploy / rollback
+. "$SELF_DIR/pages.sh"
 
 c_red=$'\e[31m'; c_grn=$'\e[32m'; c_ylw=$'\e[33m'; c_dim=$'\e[2m'; c_off=$'\e[0m'
 die()  { echo "${c_red}error:${c_off} $*" >&2; exit 1; }
@@ -309,7 +311,15 @@ cmd_mem() {                  # live memory per group (core / databases / tools /
     }'
   echo "Caps are ceilings, not reservations: compare USED with host RAM. -v lists every container."
 }
-cmd_up()      { ensure_networks; split_args "$@"; each_stack up -d; }
+first_deploys() {            # static sites that were never deployed get their first release before "up"
+  local names=("${STACK_ARGS[@]}") n d
+  [ "${#names[@]}" -gt 0 ] || mapfile -t names < <(default_stacks)
+  for n in "${names[@]}"; do
+    d="$(resolve_stack "$n")"; n="$(basename "$d")"
+    if is_static_app "$d" && [ ! -f "$ROOT/data/pages/$n/conf/default.conf" ]; then cmd_deploy "$n"; fi
+  done
+}
+cmd_up()      { ensure_networks; split_args "$@"; first_deploys; each_stack up -d; }
 cmd_pull()    { split_args "$@"; local names=("${STACK_ARGS[@]}") n d; [ "${#names[@]}" -gt 0 ] || mapfile -t names < <(default_stacks)
   for n in "${names[@]}"; do d="$(resolve_stack "$n")"; info "$(basename "$d"): pull"; pull_stack "$d"; done; }
 cmd_ps()      { split_args "$@"; each_stack ps; }
@@ -328,7 +338,7 @@ cmd_sh() {
   [ $# -ge 1 ] || die "usage: platform sh <stack> [service]   (default service: php, or app when the stack has no php service)"
   local s="$1" sv="${2:-}" d; d="$(resolve_stack "$s")"
   if [ -z "$sv" ]; then
-    if services_of "$d/compose.yml" | grep -qx php; then sv=php; else sv=app; fi
+    if services_of "$d/compose.yml" | grep -qx php; then sv=php; elif is_static_app "$d"; then sv=web; else sv=app; fi
   fi
   run_dc "$d" exec "$sv" bash 2>/dev/null || run_dc "$d" exec "$sv" sh
 }
@@ -447,8 +457,9 @@ cmd_app_cmd() {              # run the app binary once: platform app-cmd <app> m
 
 cmd_new_app() {
   local name="${1:-}" type="${2:-laravel}" ver="${3:-7.2}"
-  [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "usage: platform new-app <name> [laravel|php|go|rust|laravel-go] [php-version]   (name: a-z 0-9 -)"
-  [ -d "$STACKS/apps/_templates/$type" ] || die "unknown type '$type' (laravel|php|go|rust|laravel-go)"
+  [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "usage: platform new-app <name> [laravel|php|go|rust|laravel-go|static|pages] [php-version]   (name: a-z 0-9 -)"
+  [ "$type" != pages ] || type=static
+  [ -d "$STACKS/apps/_templates/$type" ] || die "unknown type '$type' (laravel|php|go|rust|laravel-go|static|pages)"
   local d="$STACKS/apps/$name"; [ ! -e "$d" ] || die "$d already exists"
   case "$type" in go|rust) fetch_starter "$name" "$type";; laravel-go) :;; esac      # first: a failed download leaves nothing behind
   mkdir -p "$d" "$ROOT/htdocs/$name"
@@ -459,6 +470,7 @@ cmd_new_app() {
     grep -qshE "^(APP|STIRLING|DBGATE|CENTRIFUGO)_IP_EP=ip-$p" "$STACKS"/apps/*/.env.*example "$STACKS"/tools/*/.env.*example 2>/dev/null || { ep="ip-$p"; break; }
   done
   [ -n "$ep" ] || { ep="ip-8642"; warn "all pre-declared IP ports (8444-8642) are used; see docs/production.md to add more"; }
+  if [ "$type" = static ]; then new_static_app "$name" "$d" "$ep"; return 0; fi
   if [ "$type" = laravel-go ]; then
     cat > "$d/.env.dev.example" <<EOF
 APP_NAME=$name
@@ -612,7 +624,8 @@ cmd_sync_apps() {
   [ "$apply" -eq 1 ] || info "dry run - nothing is changed. --diff shows the changes, --apply writes them."
   for n in "${names[@]}"; do
     d="$STACKS/apps/$n"; [ -f "$d/compose.yml" ] || { warn "$n: no compose.yml, skipped"; continue; }
-    if grep -q 'SERVER_HOST:' "$d/compose.yml"; then type=laravel-go
+    if is_static_app "$d"; then type=static
+    elif grep -q 'SERVER_HOST:' "$d/compose.yml"; then type=laravel-go
     elif grep -q 'SPA_MODE:' "$d/compose.yml"; then if grep -q 'GOMEMLIMIT' "$d/compose.yml"; then type=go; else type=rust; fi
     elif grep -q 'WEB_ROOT: /var/www/html/public' "$d/compose.yml" || grep -q 'vendor:/var/www/html/vendor' "$d/compose.yml"; then type=laravel; else type=php; fi
     tpl="$STACKS/apps/_templates/$type/compose.yml"
@@ -685,12 +698,16 @@ platform - manage the container platform  (root: $ROOT, mode: $(mode))
   dc <stack> <args...>         raw docker compose for that stack   e.g. dc bengkel run --rm php php artisan migrate
   config <stack>               rendered compose (after env substitution)
   certs [--force]              (re)generate the Traefik certificate and reload Traefik
-  new-app <name> [laravel|php|go|rust|laravel-go] [php-version]
+  new-app <name> [laravel|php|go|rust|laravel-go|static|pages] [php-version]
   sync-apps [app...] [--diff] [--apply] [--up] [--force]
                                bring apps in step with stacks/apps/_templates (compose + env examples); dry run by default
   node <app>|--dir PATH|--here [--node VER] [--pull] [-p H:C] [-- cmd...]
                                build with the central node builder stack (default: install + build); e.g. node shop
   node-shims [dir]             node / npm / npx / pnpm / yarn on the host that run in the node builder (no Node.js install)
+  deploy <app> [--dir PATH] [--no-build]
+                               static site: build (if package.json has one) + publish htdocs/<app> as a new release
+  deployments <app>            static site: list releases (* = active)
+  rollback <app> [release]     static site: back to the previous (or given) release
   app-setup <app>              Laravel Go: add Dockerfile + app.env to htdocs/<app> (after laravel new <app> --go)
   app-cmd <app> <args...>      run the app binary once (Laravel Go): app-cmd shop migrate --force
   build-app <app> [docker build args]
@@ -718,6 +735,8 @@ main() {
     list) cmd_list;;                status) cmd_status;;
     mem) cmd_mem "$@";;
     build-app) cmd_build_app "$@";;
+    deploy) cmd_deploy "$@";;       rollback) cmd_rollback "$@";;
+    deployments) cmd_deployments "$@";;
     app-setup) cmd_app_setup "$@";;
     app-cmd) cmd_app_cmd "$@";;
     node) cmd_node "$@";;          node-shims) cmd_node_shims "$@";;

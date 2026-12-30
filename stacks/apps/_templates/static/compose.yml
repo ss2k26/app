@@ -1,0 +1,50 @@
+# App stack template - static site (like Cloudflare Pages). Identical for every static site, only the stack .env differs.
+# One nginx container serving the active release made by `platform deploy <app>` (see docs/static-sites.md).
+#   source: htdocs/<app>   releases + generated nginx config: data/pages/<app>/
+# Routing (same three modes as the other apps; unused ones stay on "disabled.invalid"):
+#   dev: APP_HOST_DEV | domain: APP_HOST_PROD (+ACME_RESOLVER=le) | ip: APP_IP_HOST + APP_IP_EP
+name: ${APP_NAME:?APP_NAME is required}
+
+services:
+  web:
+    image: nginx:${NGINX_TAG:-stable-alpine}
+    restart: unless-stopped
+    mem_limit: ${WEB_MEM_LIMIT:-64m}
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TZ: ${TZ:-UTC}
+    volumes:
+      # directories (not single files), so a deploy is picked up by a plain nginx reload
+      - ${APP_ROOT:-/app}/data/pages/${APP_NAME}/conf:/etc/nginx/conf.d:ro
+      - ${APP_ROOT:-/app}/data/pages/${APP_NAME}/releases:/srv/releases:ro
+    networks:
+      edge: {}          # Traefik
+      apps:             # app-to-app calls: other apps reach this one at http://${APP_NAME}.app
+        aliases:
+          - ${APP_NAME}.app
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=edge"
+      - "traefik.http.services.${APP_NAME}.loadbalancer.server.port=80"
+      # A) dev
+      - "traefik.http.routers.${APP_NAME}-dev.rule=Host(`${APP_HOST_DEV:-disabled.invalid}`)"
+      - "traefik.http.routers.${APP_NAME}-dev.entrypoints=websecure"
+      - "traefik.http.routers.${APP_NAME}-dev.tls=true"
+      # B) public domain (+ optional second host, e.g. www)
+      - "traefik.http.routers.${APP_NAME}-prod.rule=Host(`${APP_HOST_PROD:-disabled.invalid}`) || Host(`${APP_HOST_PROD_ALT:-${APP_HOST_PROD:-disabled.invalid}}`)"
+      - "traefik.http.routers.${APP_NAME}-prod.entrypoints=websecure"
+      - "traefik.http.routers.${APP_NAME}-prod.tls=true"
+      - "traefik.http.routers.${APP_NAME}-prod.tls.certresolver=${ACME_RESOLVER:-}"
+      # C) server IP + custom port
+      - "traefik.http.routers.${APP_NAME}-ip.rule=Host(`${APP_IP_HOST:-disabled.invalid}`)"
+      - "traefik.http.routers.${APP_NAME}-ip.entrypoints=${APP_IP_EP:-websecure}"
+      - "traefik.http.routers.${APP_NAME}-ip.tls=true"
+
+networks:
+  edge:
+    external: true
+    name: edge
+  apps:
+    external: true
+    name: apps
